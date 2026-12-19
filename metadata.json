@@ -1,0 +1,6 @@
+{
+  "name": "ESANAD Check",
+  "description": "AI-powered fact-checking and source-lineage verification platform inspired by the Islamic Isnad system of verifying chains of transmission, with transparent verification reports and human editorial review.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

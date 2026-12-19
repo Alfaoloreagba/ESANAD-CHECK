@@ -1,0 +1,193 @@
+export type VerdictGrade = "sahih" | "hasan" | "daif" | "mawdu" | "muallaq";
+
+export type JournalisticRating =
+  | "true"
+  | "mostly_true"
+  | "mixed"
+  | "unverified"
+  | "mostly_false"
+  | "false";
+
+export type LinkContinuity =
+  | "muttasil"
+  | "munqati"
+  | "mudallas"
+  | "unverified"
+  | "unknown";
+
+export type RatingLevel = "High" | "Moderate" | "Low" | "Unknown";
+
+export type EvidenceUrlStatus =
+  | "verified_citation"
+  | "user_provided"
+  | "unverified_removed"
+  | "none";
+
+export type ReviewStatus =
+  | "pending_review"
+  | "in_peer_review"
+  | "certified"
+  | "amended";
+
+export interface JournalisticVerdict {
+  rating: JournalisticRating;
+  label: string;
+  rationale: string;
+}
+
+export interface ProvenanceAssessment {
+  grade: VerdictGrade;
+  label: string;
+  chainCompleteness: "complete" | "partial" | "incomplete";
+  rationale: string;
+}
+
+export interface ClaimProposition {
+  id: string;
+  proposition: string;
+  rating: JournalisticRating;
+  ratingLabel: string;
+  evidenceSummary: string;
+  supportingSources: string[];
+  verifiedUrls: Array<{
+    url: string;
+    origin: "verified_citation" | "user_provided";
+  }>;
+  statusNote?: string;
+}
+
+export interface SourceCriteriaBasis {
+  independence: string;
+  precision: string;
+  primaryAccess: string;
+  transparency: string;
+  corroboration: string;
+}
+
+export interface UrlValidationSummary {
+  verifiedCitationUrls: number;
+  userProvidedUrls: number;
+  unverifiedUrlsRemoved: number;
+  removedUrlsSample: string[];
+}
+
+export interface IsnadLink {
+  id: string;
+  order: number;
+  stage: string;
+  transmitter: string;
+  role: string;
+  date: string;
+  locationOrMedium: string;
+  linkStatus: LinkContinuity;
+  adalahRating: RatingLevel;
+  dabtRating: RatingLevel;
+  summary: string;
+  evidenceBasis?: string;
+  relationshipVerified?: boolean;
+  citationUrl?: string;
+  urlStatus?: EvidenceUrlStatus;
+}
+
+export interface SourceAssessment {
+  id: string;
+  name: string;
+  url: string;
+  urlStatus?: EvidenceUrlStatus;
+  sourceType: string;
+  independence: number;
+  precision: number;
+  primaryAccess: number;
+  transparency: number;
+  corroboration: number;
+  stance: "Corroborates" | "Contextualizes" | "Contradicts" | "Originates";
+  notes: string;
+  criteriaBasis?: SourceCriteriaBasis;
+}
+
+export interface EvidenceCrossCheck {
+  id: string;
+  kind: "corroboration" | "contradiction" | "context";
+  title: string;
+  detail: string;
+  sourceName: string;
+  sourceUrl?: string;
+  urlStatus?: EvidenceUrlStatus;
+  date: string;
+  addedByHuman?: boolean;
+}
+
+export interface EvidentiaryDefect {
+  term: string;
+  severity: "Critical" | "Material" | "Minor";
+  explanation: string;
+}
+
+export interface MatnAnalysis {
+  coreAssertion: string;
+  verifiedRecord: string;
+  textualDistortions: string[];
+  contextNotes: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  actorRole: string;
+  action: string;
+  rationale: string;
+  verdictAtStep: VerdictGrade;
+}
+
+export interface HumanReviewRecord {
+  status: ReviewStatus;
+  assignedEditor: string;
+  editorTitle: string;
+  editorPortrait?: string;
+  reviewedAt?: string;
+  editorialNotes?: string;
+  verdictOverridden?: boolean;
+  originalAiVerdict?: VerdictGrade;
+  originalJournalisticRating?: JournalisticRating;
+  checklist: {
+    primarySourceInspected: boolean;
+    chainGapsConfirmed: boolean;
+    sourceIndependenceAudited: boolean;
+    verbatimQuotesVerified: boolean;
+  };
+}
+
+export interface GroundedWebCitation {
+  url: string;
+  title?: string;
+}
+
+export interface VerificationDossier {
+  id: string;
+  accessionNumber: string;
+  submittedAt: string;
+  claimText: string;
+  submittedSourceUrl?: string;
+  headline: string;
+  category: string;
+  verdictGrade: VerdictGrade;
+  verdictLabel: string;
+  confidenceScore: number;
+  journalisticVerdict?: JournalisticVerdict;
+  provenanceAssessment?: ProvenanceAssessment;
+  claimBreakdown?: ClaimProposition[];
+  urlValidation?: UrlValidationSummary;
+  executiveSummary: string;
+  matnAnalysis: MatnAnalysis;
+  isnadChain: IsnadLink[];
+  sourceAssessments: SourceAssessment[];
+  evidenceCrossChecks: EvidenceCrossCheck[];
+  defectsIdentified: EvidentiaryDefect[];
+  humanReviewQuestions: string[];
+  groundedCitations: GroundedWebCitation[];
+  humanReview: HumanReviewRecord;
+  auditTrail: AuditLogEntry[];
+}
+
+export type AppView = "verify" | "archive" | "review" | "methodology";
