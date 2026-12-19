@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESANAD Check — 5-Slide Project Presentation</title>
+  <meta name="description" content="Five-slide editorial presentation introducing ESANAD Check: Fact-Checking Desk and Isnad-inspired provenance review." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #FBF9F5;
+      --sheet: #FFFFFF;
+      --limestone: #F3EFE8;
+      --hairline: #E5DFD5;
+      --ink: #1A1918;
+      --muted: #5E5A54;
+      --lapis: #1B365D;
+      --lapis-deep: #12233C;
+      --brass: #B89452;
+      --sahih: #14532D;
+      --daif: #92400E;
+      --mawdu: #991B1B;
+      --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background: #141413;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    .app-shell {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Subtle presenter bar */
+    .presenter-bar {
+      height: 56px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      background: #1A1918;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      color: #FBF9F5;
+      flex-shrink: 0;
+    }
+
+    .bar-brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      white-space: nowrap;
+      text-decoration: none;
+      color: #FBF9F5;
+    }
+
+    .bar-brand strong {
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .bar-brand span {
+      font-size: 12px;
+      color: rgba(251, 249, 245, 0.62);
+    }
+
+    .bar-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .slide-jump {
+      height: 32px;
+      min-width: 34px;
+      padding: 0 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: transparent;
+      color: rgba(251, 249, 245, 0.72);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    }
+
+    .slide-jump:hover {
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .slide-jump.is-active {
+      background: #FBF9F5;
+      color: #1A1918;
+      border-color: #FBF9F5;
+      font-weight: 500;
+    }
+
+    .bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .bar-btn {
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: transparent;
+      color: #FBF9F5;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease;
+      white-space: nowrap;
+    }
+
+    .bar-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.42);
+    }
+
+    .bar-btn.primary {
+      background: var(--lapis);
+      border-color: #2C4F82;
+    }
+
+    .bar-btn.primary:hover {
+      background: #234473;
+    }
+
+    .bar-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    /* Stage */
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 24px;
+      position: relative;
+    }
+
+    .deck-viewport {
+      width: min(1280px, 100%);
+      aspect-ratio: 16 / 9;
+      position: relative;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.48);
+      background: var(--paper);
+      overflow: hidden;
+    }
+
+    /* Individual slide canvas (1280x720 scaled cleanly via container queries/units) */
+    .slide {
+      position: absolute;
+      inset: 0;
+      width: 1280px;
+      height: 720px;
+      transform-origin: top left;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .slide.is-active {
+      opacity: 1;
+      pointer-events: auto;
+      z-index: 2;
+    }
+
+    .slide-inner {
+      flex: 1;
+      padding: 58px 72px 46px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .slide-footer {
+      margin-top: auto;
+      padding-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid var(--hairline);
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .slide-footer .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kicker {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--lapis);
+      margin-bottom: 14px;
+    }
+
+    .display-title {
+      font-family: var(--font-serif);
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+
+    .media-frame {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, #213756 0%, #15253D 100%);
+      border: 1px solid var(--hairline);
+    }
+
+    .media-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Slide 1: Cover (Deep Lapis) */
+    .slide-1 {
+      background: var(--lapis-deep);
+      color: #FBF9F5;
+    }
+
+    .slide-1 .slide-inner {
+      padding: 56px 72px 46px;
+    }
+
+    .s1-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 56px;
+      align-items: center;
+    }
+
+    .s1-eyebrow {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: #D8C296;
+      margin-bottom: 22px;
+      font-weight: 500;
+    }
+
+    .s1-title {
+      font-size: 86px;
+      color: #FBF9F5;
+      margin-bottom: 18px;
+    }
+
+    .s1-subtitle {
+      font-size: 20px;
+      font-weight: 500;
+      color: rgba(251, 249, 245, 0.88);
+      padding-bottom: 26px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid rgba(251, 249, 245, 0.2);
+    }
+
+    .s1-hook {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 28px;
+      line-height: 1.32;
+      color: rgba(251, 249, 245, 0.92);
+      max-width: 520px;
+    }
+
+    .s1-media {
+      height: 468px;
+      border-color: rgba(251, 249, 245, 0.18);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    .s1-caption {
+      margin-top: 12px;
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 13px;
+      color: rgba(251, 249, 245, 0.58);
+    }
+
+    .slide-1 .slide-footer {
+      border-top-color: rgba(251, 249, 245, 0.16);
+      color: rgba(251, 249, 245, 0.62);
+    }
+
+    /* Slide 2: Problem (Warm Archival Paper) */
+    .slide-2 {
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    .s2-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 60px;
+      align-items: center;
+    }
+
+    .s2-title {
+      font-size: 56px;
+      color: var(--ink);
+      margin-bottom: 18px;
+    }
+
+    .s2-lead {
+      font-size: 17px;
+      line-height: 1.62;
+      color: var(--muted);
+      margin-bottom: 30px;
+      max-width: 520px;
+    }
+
+    .numbered-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .numbered-row {
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 14px;
+      padding: 18px 0;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .numbered-row:last-child {
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .row-num {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--lapis);
+      padding-top: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .row-body h3 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .row-body p {
+      font-size: 14.5px;
+      line-height: 1.54;
+      color: var(--muted);
+    }
+
+    .s2-media {
+      height: 460px;
+    }
+
+    .s2-caption {
+      margin-top: 10px;
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Slide 3: Solution & Architecture Diagram (Crisp Sheet) */
+    .slide-3 {
+      background: var(--sheet);
+      color: var(--ink);
+    }
+
+    .s3-header {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 48px;
+      align-items: end;
+      margin-bottom: 34px;
+    }
+
+    .s3-title {
+      font-size: 54px;
+      color: var(--ink);
+    }
+
+    .s3-note {
+      font-size: 14.5px;
+      line-height: 1.58;
+      color: var(--muted);
+      padding-bottom: 6px;
+    }
+
+    .pipeline-wrap {
+      padding: 24px 0 28px;
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+      margin-bottom: 30px;
+    }
+
+    .dual-framework {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      gap: 44px;
+      align-items: start;
+      flex: 1;
+    }
+
+    .dual-divider {
+      background: var(--hairline);
+      align-self: stretch;
+    }
+
+    .dual-col h3 {
+      font-family: var(--font-serif);
+      font-size: 30px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    .dual-col .dual-sub {
+      font-size: 14px;
+      line-height: 1.56;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    .scale-line {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.8;
+      color: var(--ink);
+    }
+
+    .scale-line .sep {
+      color: #B4AB9E;
+      margin: 0 7px;
+    }
+
+    .tone-sahih { color: var(--sahih); font-weight: 500; }
+    .tone-lapis { color: var(--lapis); font-weight: 500; }
+    .tone-daif { color: var(--daif); font-weight: 500; }
+    .tone-mawdu { color: var(--mawdu); font-weight: 500; }
+
+    /* Slide 4: Evidentiary Integrity (Limestone) */
+    .slide-4 {
+      background: var(--limestone);
+      color: var(--ink);
+    }
+
+    .s4-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.86fr 1.14fr;
+      gap: 56px;
+      align-items: center;
+    }
+
+    .s4-media {
+      height: 468px;
+    }
+
+    .s4-caption {
+      margin-top: 10px;
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .s4-title {
+      font-size: 52px;
+      color: var(--ink);
+      margin-bottom: 24px;
+    }
+
+    .s4-list .numbered-row {
+      border-top-color: #D7CFC2;
+      padding: 17px 0;
+    }
+
+    .s4-list .numbered-row:last-child {
+      border-bottom-color: #D7CFC2;
+    }
+
+    .slide-4 .slide-footer {
+      border-top-color: #D7CFC2;
+    }
+
+    /* Slide 5: Architecture, Security & Vision (Deep Archival Lapis) */
+    .slide-5 {
+      background: var(--lapis-deep);
+      color: #FBF9F5;
+    }
+
+    .slide-5 .kicker {
+      color: #D8C296;
+    }
+
+    .s5-title {
+      font-size: 56px;
+      color: #FBF9F5;
+      margin-bottom: 14px;
+      max-width: 820px;
+    }
+
+    .s5-lead {
+      font-size: 17px;
+      line-height: 1.56;
+      color: rgba(251, 249, 245, 0.74);
+      margin-bottom: 36px;
+      max-width: 720px;
+    }
+
+    .s5-cols {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 36px;
+      padding: 28px 0 32px;
+      border-top: 1px solid rgba(251, 249, 245, 0.18);
+      border-bottom: 1px solid rgba(251, 249, 245, 0.18);
+    }
+
+    .s5-col h3 {
+      font-family: var(--font-serif);
+      font-size: 27px;
+      font-weight: 600;
+      color: #FBF9F5;
+      margin-bottom: 14px;
+    }
+
+    .s5-col ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .s5-col li {
+      font-size: 14.5px;
+      line-height: 1.52;
+      color: rgba(251, 249, 245, 0.8);
+      padding-left: 14px;
+      position: relative;
+    }
+
+    .s5-col li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 5px;
+      height: 1px;
+      background: #D8C296;
+    }
+
+    .s5-closing {
+      margin-top: 30px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    .s5-quote {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-size: 29px;
+      color: #FBF9F5;
+      line-height: 1.25;
+    }
+
+    .s5-cta {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: #D8C296;
+      white-space: nowrap;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(216, 194, 150, 0.5);
+      padding-bottom: 3px;
+    }
+
+    .s5-cta:hover {
+      color: #FBF9F5;
+      border-bottom-color: #FBF9F5;
+    }
+
+    .slide-5 .slide-footer {
+      border-top-color: rgba(251, 249, 245, 0.16);
+      color: rgba(251, 249, 245, 0.62);
+    }
+
+    /* Hint strip below deck */
+    .hint-strip {
+      padding: 0 24px 20px;
+      text-align: center;
+      font-size: 12px;
+      color: rgba(251, 249, 245, 0.5);
+      font-family: var(--font-mono);
+    }
+
+    button:focus-visible, a:focus-visible {
+      outline: 2px solid #D8C296;
+      outline-offset: 2px;
+    }
+
+    @media (max-width: 720px) {
+      .bar-brand span, .bar-nav {
+        display: none;
+      }
+      .stage {
+        padding: 16px 10px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .slide {
+        transition: none;
+      }
+    }
+
+    /* Landscape PDF export via Print */
+    @page {
+      size: 1280px 720px;
+      margin: 0;
+    }
+
+    @media print {
+      html, body {
+        background: #FFFFFF;
+        height: auto;
+        overflow: visible;
+      }
+      .presenter-bar, .hint-strip {
+        display: none !important;
+      }
+      .stage {
+        display: block;
+        padding: 0;
+      }
+      .deck-viewport {
+        width: 1280px;
+        height: auto;
+        aspect-ratio: auto;
+        box-shadow: none;
+        overflow: visible;
+      }
+      .slide {
+        position: relative !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        transform: none !important;
+        page-break-after: always;
+        break-after: page;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .slide:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="presenter-bar">
+      <a class="bar-brand" href="/" title="Open ESANAD Check application">
+        <strong>ESANAD Check</strong>
+        <span>Project Presentation · 5 Slides</span>
+      </a>
+
+      <nav class="bar-nav" aria-label="Slide selector">
+        <button type="button" class="slide-jump is-active" data-goto="0">01</button>
+        <button type="button" class="slide-jump" data-goto="1">02</button>
+        <button type="button" class="slide-jump" data-goto="2">03</button>
+        <button type="button" class="slide-jump" data-goto="3">04</button>
+        <button type="button" class="slide-jump" data-goto="4">05</button>
+      </nav>
+
+      <div class="bar-actions">
+        <button type="button" class="bar-btn" id="prevBtn">Prev</button>
+        <button type="button" class="bar-btn" id="nextBtn">Next</button>
+        <button type="button" class="bar-btn" id="fsBtn">Fullscreen</button>
+        <button type="button" class="bar-btn primary" id="printBtn">Save PDF</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="deck-viewport" id="viewport">
+
+        <!-- SLIDE 1: COVER -->
+        <section class="slide slide-1 is-active" aria-label="Slide 1 of 5: Cover">
+          <div class="slide-inner">
+            <div class="s1-grid">
+              <div>
+                <p class="s1-eyebrow">PROJECT OVERVIEW · 2026</p>
+                <h1 class="display-title s1-title">ESANAD Check</h1>
+                <p class="s1-subtitle">Fact-Checking Desk &nbsp;|&nbsp; Isnad-inspired provenance review</p>
+                <p class="s1-hook">Every claim has a lineage. We verify both the statement and the chain that carried it.</p>
+              </div>
+              <div>
+                <div class="media-frame s1-media">
+                  <img
+                    src="/src/assets/images/slide_cover_lineage_1797685663977.jpg"
+                    alt="Linked archival manuscripts bound with brass thread on deep lapis linen"
+                    referrerpolicy="no-referrer"
+                  />
+                </div>
+                <p class="s1-caption">Fig. 1 — Source lineage conceptualized as an unbroken, inspectable chain of transmission.</p>
+              </div>
+            </div>
+
+            <footer class="slide-footer">
+              <span>AI-assisted journalistic fact-checking &amp; human editorial sign-off</span>
+              <span class="mono">01 / 05</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- SLIDE 2: THE PROBLEM -->
+        <section class="slide slide-2" aria-label="Slide 2 of 5: The Problem">
+          <div class="slide-inner">
+            <div class="s2-grid">
+              <div>
+                <p class="kicker">01 · The Problem</p>
+                <h2 class="display-title s2-title">Why modern fact-checking stops short</h2>
+                <p class="s2-lead">
+                  A single verdict label hides how a story traveled, where context shifted, and whether the underlying evidence actually supports each part of the claim.
+                </p>
+
+                <div class="numbered-list">
+                  <div class="numbered-row">
+                    <span class="row-num">01</span>
+                    <div class="row-body">
+                      <h3>Verdicts without source lineage</h3>
+                      <p>Readers rarely see who originated a claim, which intermediaries relayed it, or where a distortion entered the record.</p>
+                    </div>
+                  </div>
+                  <div class="numbered-row">
+                    <span class="row-num">02</span>
+                    <div class="row-body">
+                      <h3>Fabricated AI confidence</h3>
+                      <p>Generic summaries often guess citations, invent smooth narrative links, and mask missing primary sources.</p>
+                    </div>
+                  </div>
+                  <div class="numbered-row">
+                    <span class="row-num">03</span>
+                    <div class="row-body">
+                      <h3>Bundled half-truths</h3>
+                      <p>Complex news reports mix verified dates with unconfirmed assertions under one oversimplified label.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="media-frame s2-media">
+                  <img
+                    src="/src/assets/images/slide_problem_fragments_1797685665291.jpg"
+                    alt="Scattered broadsheets, vellum sheets, and brass magnifying loupe on a warm limestone table"
+                    referrerpolicy="no-referrer"
+                  />
+                </div>
+                <p class="s2-caption">Fig. 2 — Tracing fragmented claims back to primary records requires structured scrutiny.</p>
+              </div>
+            </div>
+
+            <footer class="slide-footer">
+              <span>ESANAD Check · Fact-Checking Desk</span>
+              <span class="mono">02 / 05</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- SLIDE 3: THE SOLUTION -->
+        <section class="slide slide-3" aria-label="Slide 3 of 5: The Solution">
+          <div class="slide-inner">
+            <p class="kicker">02 · The Solution</p>
+            <div class="s3-header">
+              <h2 class="display-title s3-title">Two frameworks, one disciplined desk</h2>
+              <p class="s3-note">
+                Classical Islamic <em>Isnad</em> terminology is adapted strictly as an analytical provenance framework—never used to issue formal Hadith authentication rulings.
+              </p>
+            </div>
+
+            <!-- Crisp inline SVG workflow diagram -->
+            <div class="pipeline-wrap">
+              <svg viewBox="0 0 1136 122" width="100%" height="122" role="img" aria-label="Verification workflow from claim intake to human editorial certification">
+                <defs>
+                  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 9 5 L 0 9 z" fill="#1B365D" />
+                  </marker>
+                </defs>
+                <!-- Step 1 -->
+                <rect x="0" y="14" width="196" height="92" fill="#FBF9F5" stroke="#E5DFD5" stroke-width="1" />
+                <text x="20" y="42" font-family="IBM Plex Mono, monospace" font-size="11" fill="#1B365D">01</text>
+                <text x="20" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="600" fill="#1A1918">Claim Intake</text>
+                <text x="20" y="88" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#5E5A54">Text + Reference URL</text>
+
+                <line x1="196" y1="60" x2="232" y2="60" stroke="#1B365D" stroke-width="1.2" marker-end="url(#arrow)" />
+
+                <!-- Step 2 -->
+                <rect x="235" y="14" width="196" height="92" fill="#FBF9F5" stroke="#E5DFD5" stroke-width="1" />
+                <text x="255" y="42" font-family="IBM Plex Mono, monospace" font-size="11" fill="#1B365D">02</text>
+                <text x="255" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="600" fill="#1A1918">Claim Breakdown</text>
+                <text x="255" y="88" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#5E5A54">1–6 verifiable facts</text>
+
+                <line x1="431" y1="60" x2="467" y2="60" stroke="#1B365D" stroke-width="1.2" marker-end="url(#arrow)" />
+
+                <!-- Step 3 -->
+                <rect x="470" y="14" width="196" height="92" fill="#FBF9F5" stroke="#E5DFD5" stroke-width="1" />
+                <text x="490" y="42" font-family="IBM Plex Mono, monospace" font-size="11" fill="#1B365D">03</text>
+                <text x="490" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="600" fill="#1A1918">Live Verification</text>
+                <text x="490" y="88" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#5E5A54">Web-grounded citations</text>
+
+                <line x1="666" y1="60" x2="702" y2="60" stroke="#1B365D" stroke-width="1.2" marker-end="url(#arrow)" />
+
+                <!-- Step 4 -->
+                <rect x="705" y="14" width="196" height="92" fill="#F3EFE8" stroke="#D5CCC0" stroke-width="1" />
+                <text x="725" y="42" font-family="IBM Plex Mono, monospace" font-size="11" fill="#1B365D">04</text>
+                <text x="725" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="600" fill="#1A1918">Dual Assessment</text>
+                <text x="725" y="88" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#5E5A54">Fact + Isnad lineage</text>
+
+                <line x1="901" y1="60" x2="937" y2="60" stroke="#1B365D" stroke-width="1.2" marker-end="url(#arrow)" />
+
+                <!-- Step 5 -->
+                <rect x="940" y="14" width="196" height="92" fill="#1B365D" stroke="#1B365D" stroke-width="1" />
+                <text x="960" y="42" font-family="IBM Plex Mono, monospace" font-size="11" fill="#D8C296">05</text>
+                <text x="960" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="600" fill="#FBF9F5">Human Sign-Off</text>
+                <text x="960" y="88" font-family="Plus Jakarta Sans, sans-serif" font-size="12" fill="#D8DFE8">Editorial certification</text>
+              </svg>
+            </div>
+
+            <div class="dual-framework">
+              <div class="dual-col">
+                <h3>Journalistic Verdict</h3>
+                <p class="dual-sub">
+                  Evaluates whether the stated claims match documented reality based strictly on modern evidence, independently for every proposition in the report.
+                </p>
+                <p class="scale-line">
+                  <span class="tone-sahih">true</span><span class="sep">·</span>
+                  <span class="tone-sahih">mostly_true</span><span class="sep">·</span>
+                  <span class="tone-daif">mixed</span><span class="sep">·</span>
+                  <span class="tone-lapis">unverified</span><span class="sep">·</span>
+                  <span class="tone-mawdu">mostly_false</span><span class="sep">·</span>
+                  <span class="tone-mawdu">false</span>
+                </p>
+              </div>
+
+              <div class="dual-divider" aria-hidden="true"></div>
+
+              <div class="dual-col">
+                <h3>Isnad-Inspired Provenance Grade</h3>
+                <p class="dual-sub">
+                  Evaluates chain continuity, origin traceability, and transmitter reliability—explicitly tracking <span style="font-family: var(--font-mono); font-size: 13px;">complete · partial · incomplete</span> chains.
+                </p>
+                <p class="scale-line">
+                  <span class="tone-sahih">sahih</span><span class="sep">·</span>
+                  <span class="tone-sahih">hasan</span><span class="sep">·</span>
+                  <span class="tone-daif">daif</span><span class="sep">·</span>
+                  <span class="tone-mawdu">mawdu</span><span class="sep">·</span>
+                  <span class="tone-lapis">muallaq</span>
+                </p>
+              </div>
+            </div>
+
+            <footer class="slide-footer">
+              <span>ESANAD Check · Dual Evaluation Architecture</span>
+              <span class="mono">03 / 05</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- SLIDE 4: EVIDENTIARY INTEGRITY -->
+        <section class="slide slide-4" aria-label="Slide 4 of 5: Evidentiary Integrity">
+          <div class="slide-inner">
+            <div class="s4-grid">
+              <div>
+                <div class="media-frame s4-media">
+                  <img
+                    src="/src/assets/images/slide_integrity_archive_1797685665748.jpg"
+                    alt="Quiet limestone research archive with orderly slate blue and alabaster dossier boxes"
+                    referrerpolicy="no-referrer"
+                  />
+                </div>
+                <p class="s4-caption">Fig. 3 — Every score, gap, and citation is archived for independent editorial audit.</p>
+              </div>
+
+              <div>
+                <p class="kicker">03 · Evidentiary Integrity</p>
+                <h2 class="display-title s4-title">Built to refuse guesswork</h2>
+
+                <div class="numbered-list s4-list">
+                  <div class="numbered-row">
+                    <span class="row-num">01</span>
+                    <div class="row-body">
+                      <h3>Evidence-only transmission chains</h3>
+                      <p>Never invents missing intermediaries or dates. Unverified origins remain clearly flagged as <em>unknown</em> or <em>munqati</em> gap nodes.</p>
+                    </div>
+                  </div>
+                  <div class="numbered-row">
+                    <span class="row-num">02</span>
+                    <div class="row-body">
+                      <h3>Strict citation URL validation</h3>
+                      <p>Every returned link is checked against retrieved web-search citations or the user's reference URL. Unsupported URLs are removed before display.</p>
+                    </div>
+                  </div>
+                  <div class="numbered-row">
+                    <span class="row-num">03</span>
+                    <div class="row-body">
+                      <h3>Explainable five-criteria source scoring</h3>
+                      <p>Independence, precision, primary access, transparency, and corroboration each include a plain-language evidentiary justification.</p>
+                    </div>
+                  </div>
+                  <div class="numbered-row">
+                    <span class="row-num">04</span>
+                    <div class="row-body">
+                      <h3>Targeted cross-checks &amp; human sign-off</h3>
+                      <p>Editors run live follow-up queries on individual links, review a checklist, override either verdict, and export full Markdown dossiers.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <footer class="slide-footer">
+              <span>ESANAD Check · Transparency &amp; Verification Safeguards</span>
+              <span class="mono">04 / 05</span>
+            </footer>
+          </div>
+        </section>
+
+        <!-- SLIDE 5: ARCHITECTURE, SECURITY & ROADMAP -->
+        <section class="slide slide-5" aria-label="Slide 5 of 5: Architecture and Vision">
+          <div class="slide-inner">
+            <p class="kicker">04 · Platform &amp; Roadmap</p>
+            <h2 class="display-title s5-title">Engineered as a reliable, hardened prototype</h2>
+            <p class="s5-lead">
+              Built end-to-end with strict server-side validation, grounded live web search, and a clear path from solo editorial desk to collaborative newsrooms.
+            </p>
+
+            <div class="s5-cols">
+              <div class="s5-col">
+                <h3>Full-Stack Engine</h3>
+                <ul>
+                  <li>React 19, TypeScript, Vite 8 &amp; Tailwind CSS v4 frontend</li>
+                  <li>Express backend serving <code>/api/verify</code>, <code>/api/crosscheck</code>, and <code>/api/health</code></li>
+                  <li>OpenRouter (<code>qwen/qwen3-coder</code>) with bounded <code>openrouter:web_search</code> &amp; Gemini fallback</li>
+                  <li>Local dossier archive with complete Markdown report export</li>
+                </ul>
+              </div>
+
+              <div class="s5-col">
+                <h3>Hardened by Design</h3>
+                <ul>
+                  <li>API keys isolated strictly server-side; <code>.env*</code> ignored by Git</li>
+                  <li>SSRF protection blocking private, loopback, CGNAT &amp; credentialed URLs</li>
+                  <li>Prompt-injection delimiter neutralization on claims and editor queries</li>
+                  <li>64 KB payload cap, per-IP rate limiting &amp; 120s bounded request timeout</li>
+                </ul>
+              </div>
+
+              <div class="s5-col">
+                <h3>Next Horizon</h3>
+                <ul>
+                  <li>Shared cloud workspace for multi-editor newsroom collaboration</li>
+                  <li>Multilingual claim ingestion and cross-language source tracing</li>
+                  <li>One-click browser extension for rapid desk intake</li>
+                  <li>Editorial audit API for investigative publishing workflows</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="s5-closing">
+              <p class="s5-quote">Truth requires more than an answer. It requires a chain you can inspect.</p>
+              <a class="s5-cta" href="/">Open Fact-Checking Desk →</a>
+            </div>
+
+            <footer class="slide-footer">
+              <span>ESANAD Check · github.com/Alfaoloreagba/ESANAD-CHECK</span>
+              <span class="mono">05 / 05</span>
+            </footer>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <div class="hint-strip">Use ← / → arrow keys or Space to navigate · Click Save PDF to export all 5 slides in landscape</div>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const jumpButtons = Array.from(document.querySelectorAll(".slide-jump"));
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const fsBtn = document.getElementById("fsBtn");
+      const printBtn = document.getElementById("printBtn");
+      const viewport = document.getElementById("viewport");
+      let current = 0;
+
+      function scaleSlides() {
+        const w = viewport.clientWidth || 1280;
+        const scale = w / 1280;
+        slides.forEach((s) => {
+          s.style.transform = `scale(${scale})`;
+        });
+      }
+
+      function showSlide(index) {
+        current = Math.max(0, Math.min(slides.length - 1, index));
+        slides.forEach((s, i) => s.classList.toggle("is-active", i === current));
+        jumpButtons.forEach((b, i) => b.classList.toggle("is-active", i === current));
+        prevBtn.disabled = current === 0;
+        nextBtn.disabled = current === slides.length - 1;
+      }
+
+      jumpButtons.forEach((btn) => {
+        btn.addEventListener("click", () => showSlide(Number(btn.dataset.goto)));
+      });
+      prevBtn.addEventListener("click", () => showSlide(current - 1));
+      nextBtn.addEventListener("click", () => showSlide(current + 1));
+
+      printBtn.addEventListener("click", () => window.print());
+
+      fsBtn.addEventListener("click", () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+
+      document.addEventListener("fullscreenchange", () => {
+        fsBtn.textContent = document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen";
+        scaleSlides();
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+        if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+          e.preventDefault();
+          showSlide(current + 1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          showSlide(current - 1);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          showSlide(0);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          showSlide(slides.length - 1);
+        }
+      });
+
+      window.addEventListener("resize", scaleSlides);
+      scaleSlides();
+      showSlide(0);
+    })();
+  </script>
+</body>
+</html>
