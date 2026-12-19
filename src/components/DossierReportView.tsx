@@ -110,7 +110,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           data?.error ||
             (response.status === 504
               ? "The cross-check timed out. Please retry with a more focused query."
-              : "Targeted cross-check request failed.")
+              : response.status === 404 || response.status === 405
+                ? "The cross-check API endpoint was not found on this deployment. Confirm the /api serverless functions are deployed."
+                : `Targeted cross-check request failed (HTTP ${response.status}).`)
         );
       }
       if (!data) {

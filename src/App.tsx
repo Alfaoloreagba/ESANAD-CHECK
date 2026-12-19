@@ -542,7 +542,9 @@ export function App() {
           data?.error ||
             (response.status === 504
               ? "The verification request timed out. Please retry or shorten the claim."
-              : "Live verification service returned an error.")
+              : response.status === 404 || response.status === 405
+                ? "The verification API endpoint was not found on this deployment. Confirm the /api serverless functions are deployed and environment variables are set."
+                : `Live verification service returned an error (HTTP ${response.status}).`)
         );
       }
       if (!data) {
