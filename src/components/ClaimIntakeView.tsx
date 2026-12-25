@@ -20,8 +20,7 @@ import {
   Video as VideoIcon,
   X,
 } from "lucide-react";
-import type { DetectedInputType, VerificationDossier } from "../types/esanad";
-import { SAMPLE_CLAIMS_FOR_INTAKE } from "../data/seedDossiers";
+import type { DetectedInputType, SiteSettings, VerificationDossier } from "../types/esanad";
 import {
   detectSubmissionInput,
   estimateAttachmentsPayloadBytes,
@@ -52,6 +51,7 @@ export interface UnifiedVerificationSubmission {
 
 interface ClaimIntakeViewProps {
   dossiers: VerificationDossier[];
+  siteSettings?: SiteSettings;
   isVerifying: boolean;
   verificationStageIndex: number;
   errorMessage: string | null;
@@ -69,14 +69,6 @@ const CLAIM_DOMAINS = [
   "Economics & Trade",
   "Media & Viral",
   "Geopolitics",
-];
-
-const QUICK_SAMPLE_URLS = [
-  {
-    label: "UNESCO World Heritage Link",
-    domain: "Historical & Quotes",
-    text: "https://whc.unesco.org/en/list/170/",
-  },
 ];
 
 function InputTypeIcon({
@@ -105,6 +97,7 @@ function InputTypeIcon({
 
 export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
   dossiers,
+  siteSettings,
   isVerifying,
   verificationStageIndex,
   errorMessage,
@@ -113,6 +106,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
   onViewArchive,
   onDismissError,
 }) => {
+  const submissionsPaused = siteSettings ? !siteSettings.submissionsEnabled : false;
   const { t } = useLanguage();
   const [inputText, setInputText] = useState("");
   const [explicitUrls, setExplicitUrls] = useState<string[]>([]);
@@ -169,7 +163,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
     detection.allUrls.length > 0 ||
     attachments.length > 0;
 
-  const canSubmit = hasAnyInput && !isVerifying && !isProcessingFiles;
+  const canSubmit = hasAnyInput && !isVerifying && !isProcessingFiles && !submissionsPaused;
 
   const summaryDetails = useMemo(() => {
     const parts: string[] = [];
@@ -342,17 +336,6 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
       e.preventDefault();
       handleSubmit();
     }
-  };
-
-  const applySampleText = (text: string, sampleDomain: string, url?: string) => {
-    setInputText(text);
-    setExplicitUrls(url ? [url] : []);
-    setAttachments([]);
-    setDomain(sampleDomain);
-    setUploadError(null);
-    setUrlError(null);
-    onDismissError();
-    textareaRef.current?.focus();
   };
 
   const recentDossiers = dossiers.slice(0, 3);
@@ -788,32 +771,17 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
               </div>
             </div>
 
-            {/* Subtle Sample Prompts Below the Unified Input */}
-            {!isVerifying && !hasAnyInput && (
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-xs">
-                <span className="text-white/60">{t.intake.tryLabel}</span>
-                {SAMPLE_CLAIMS_FOR_INTAKE.map((sample) => (
-                  <button
-                    key={sample.label}
-                    type="button"
-                    onClick={() =>
-                      applySampleText(sample.claim, sample.domain, sample.sourceUrl)
-                    }
-                    className="px-3 py-1.5 rounded-full text-white/90 bg-white/10 hover:bg-white/20 border border-white/15 transition-colors whitespace-nowrap"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
-                {QUICK_SAMPLE_URLS.map((sample) => (
-                  <button
-                    key={sample.label}
-                    type="button"
-                    onClick={() => applySampleText(sample.text, sample.domain)}
-                    className="px-3 py-1.5 rounded-full text-white/90 bg-white/10 hover:bg-white/20 border border-white/15 transition-colors whitespace-nowrap"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
+            {/* Live Submissions Paused Banner (Controlled from Admin Console) */}
+            {submissionsPaused && (
+              <div
+                role="status"
+                className="mt-5 flex items-start gap-3 p-4 rounded-xl bg-[#FFFBEB] text-[#92400E] border border-[#F59E0B]/40 text-xs shadow-sm"
+              >
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[#D97706]" />
+                <p className="leading-relaxed">
+                  {siteSettings?.maintenanceNotice ||
+                    "Public claim submissions are temporarily paused for scheduled editorial review."}
+                </p>
               </div>
             )}
 
@@ -978,87 +946,100 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {recentDossiers.map((dossier) => {
-            const verdict = VERDICT_META[dossier.verdictGrade];
-            const review = REVIEW_STATUS_META[dossier.humanReview.status];
-            return (
-              <article
-                key={dossier.id}
-                className="esanad-card rounded-lg hover:border-[#1436A0]/45 hover:-translate-y-0.5 transition-all flex flex-col justify-between p-6 space-y-5"
-              >
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4C5B73] font-mono tabular-nums">
-                    <span className="text-[#1436A0] font-medium">{dossier.accessionNumber}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-sans">{t.domains[dossier.category] ?? dossier.category}</span>
-                    {dossier.detectedInputType && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-sans text-[#4C5B73]">
-                          {t.intake.inputTypeLabels[dossier.detectedInputType].shortLabel}
-                        </span>
-                      </>
-                    )}
+        {recentDossiers.length === 0 ? (
+          <div className="esanad-card rounded-lg p-10 text-center space-y-2.5">
+            <ShieldCheck className="w-7 h-7 text-[#1436A0] mx-auto" />
+            <p className="font-serif text-2xl font-semibold text-[#0B1E59]">
+              Archive ready for live submissions
+            </p>
+            <p className="text-sm text-[#4C5B73] max-w-lg mx-auto leading-relaxed">
+              No claims have been published yet. Submit any text claim, link, image, video, or
+              audio recording above to generate the first live verification dossier.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {recentDossiers.map((dossier) => {
+              const verdict = VERDICT_META[dossier.verdictGrade];
+              const review = REVIEW_STATUS_META[dossier.humanReview.status];
+              return (
+                <article
+                  key={dossier.id}
+                  className="esanad-card rounded-lg hover:border-[#1436A0]/45 hover:-translate-y-0.5 transition-all flex flex-col justify-between p-6 space-y-5"
+                >
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4C5B73] font-mono tabular-nums">
+                      <span className="text-[#1436A0] font-medium">{dossier.accessionNumber}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-sans">{t.domains[dossier.category] ?? dossier.category}</span>
+                      {dossier.detectedInputType && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-sans text-[#4C5B73]">
+                            {t.intake.inputTypeLabels[dossier.detectedInputType].shortLabel}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-semibold ${verdict.inkClass}`}
+                    >
+                      {dossier.verdictGrade === "sahih" || dossier.verdictGrade === "hasan" ? (
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{t.verdictLabels[dossier.verdictGrade]}</span>
+                      <span className="text-[#BCC7DC] font-normal" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono font-normal tabular-nums text-[#4C5B73]">
+                        {dossier.confidenceScore}%
+                      </span>
+                    </div>
+
+                    <h3 className="font-serif text-2xl font-semibold text-[#0F172A] leading-snug">
+                      <button
+                        type="button"
+                        onClick={() => onSelectDossier(dossier.id)}
+                        className="text-start hover:text-[#1436A0] transition-colors"
+                      >
+                        {dossier.headline}
+                      </button>
+                    </h3>
+
+                    <p className="text-sm text-[#4C5B73] leading-relaxed line-clamp-3">
+                      {dossier.executiveSummary}
+                    </p>
                   </div>
 
-                  <div
-                    className={`flex items-center gap-1.5 text-xs font-semibold ${verdict.inkClass}`}
-                  >
-                    {dossier.verdictGrade === "sahih" || dossier.verdictGrade === "hasan" ? (
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>{t.verdictLabels[dossier.verdictGrade]}</span>
-                    <span className="text-[#BCC7DC] font-normal" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="font-mono font-normal tabular-nums text-[#4C5B73]">
-                      {dossier.confidenceScore}%
-                    </span>
-                  </div>
-
-                  <h3 className="font-serif text-2xl font-semibold text-[#0F172A] leading-snug">
+                  <div className="pt-4 border-t border-[#DCE3EF] flex items-center justify-between gap-3 text-xs">
+                    <div className="text-[#4C5B73] truncate">
+                      <span className={`font-medium ${review.inkClass}`}>
+                        {t.reviewStatusLabels[dossier.humanReview.status]}
+                      </span>
+                      <span className="mx-1.5" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {formatShortDate(dossier.submittedAt)}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => onSelectDossier(dossier.id)}
-                      className="text-start hover:text-[#1436A0] transition-colors"
+                      className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:text-[#C2410C] transition-colors whitespace-nowrap shrink-0"
                     >
-                      {dossier.headline}
+                      <span>{t.intake.recent.openDossier}</span>
+                      <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                     </button>
-                  </h3>
-
-                  <p className="text-sm text-[#4C5B73] leading-relaxed line-clamp-3">
-                    {dossier.executiveSummary}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-[#DCE3EF] flex items-center justify-between gap-3 text-xs">
-                  <div className="text-[#4C5B73] truncate">
-                    <span className={`font-medium ${review.inkClass}`}>
-                      {t.reviewStatusLabels[dossier.humanReview.status]}
-                    </span>
-                    <span className="mx-1.5" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="font-mono tabular-nums">
-                      {formatShortDate(dossier.submittedAt)}
-                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onSelectDossier(dossier.id)}
-                    className="inline-flex items-center gap-1 font-semibold text-[#EA580C] hover:text-[#C2410C] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>{t.intake.recent.openDossier}</span>
-                    <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

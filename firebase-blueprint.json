@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII (email), isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member", "editor", "admin", "super_admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Privileged RBAC registry document granting editor, admin, or super_admin access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "admin", "super_admin"]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "displayName", "title", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "PublicEditor": {
+      "title": "PublicEditor",
+      "description": "Public non-PII editorial board card displayed on the Accountability Desk.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "role": {
+          "type": "string",
+          "enum": ["editor", "admin", "super_admin"]
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "title", "role", "updatedAt"]
+    },
+    "Dossier": {
+      "title": "Dossier",
+      "description": "Live verification dossier record persisted in the shared ESANAD Check archive.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessionNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "submittedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "submittedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "hidden"]
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "claimText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "verdictGrade": {
+          "type": "string",
+          "enum": ["sahih", "hasan", "daif", "mawdu", "muallaq"]
+        },
+        "verdictLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "confidenceScore": {
+          "type": "number"
+        },
+        "executiveSummary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending_review", "in_peer_review", "certified", "amended"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "accessionNumber",
+        "submittedAt",
+        "submittedByUid",
+        "visibility",
+        "featured",
+        "claimText",
+        "headline",
+        "category",
+        "verdictGrade",
+        "verdictLabel",
+        "confidenceScore",
+        "executiveSummary",
+        "reviewStatus",
+        "matnAnalysis",
+        "isnadChain",
+        "sourceAssessments",
+        "evidenceCrossChecks",
+        "defectsIdentified",
+        "humanReviewQuestions",
+        "groundedCitations",
+        "humanReview",
+        "auditTrail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global platform configuration managed strictly by admins.",
+      "type": "object",
+      "properties": {
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "announcementType": {
+          "type": "string",
+          "enum": ["info", "warning"]
+        },
+        "submissionsEnabled": {
+          "type": "boolean"
+        },
+        "requireHumanApprovalForPublic": {
+          "type": "boolean"
+        },
+        "maintenanceNotice": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "editorialContactEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "announcementEnabled",
+        "announcementText",
+        "announcementType",
+        "submissionsEnabled",
+        "requireHumanApprovalForPublic",
+        "maintenanceNotice",
+        "editorialContactEmail",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable accountability log recording administrative actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorName", "action", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles (PII isolated to owner and admins)."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Privileged RBAC role documents for editors, admins, and super admins."
+    },
+    "/editors/{editorId}": {
+      "schema": { "$ref": "#/entities/PublicEditor" },
+      "description": "Public editorial board profiles (non-PII)."
+    },
+    "/dossiers/{dossierId}": {
+      "schema": { "$ref": "#/entities/Dossier" },
+      "description": "Live ESANAD Check verification dossiers."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global site settings (singleton document: site)."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit trail."
+    }
+  }
+}

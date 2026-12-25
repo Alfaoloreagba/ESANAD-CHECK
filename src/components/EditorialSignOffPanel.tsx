@@ -7,7 +7,7 @@ import type {
   VerdictGrade,
   VerificationDossier,
 } from "../types/esanad";
-import { EDITORIAL_IMAGES } from "../data/seedDossiers";
+import { useAuth } from "../auth/AuthContext";
 import {
   deriveJournalisticVerdict,
   JOURNALISTIC_RATING_META,
@@ -30,30 +30,30 @@ interface EditorialSignOffPanelProps {
   onClose: () => void;
 }
 
-const BOARD_EDITORS = [
-  {
-    name: "Dr. Nadia Al-Mansoor",
-    title: "Senior Verification Editor",
-    portrait: EDITORIAL_IMAGES.reviewerNadia,
-  },
-  {
-    name: "Tariq Al-Jazairi",
-    title: "Lead Archival Fact-Checker",
-    portrait: EDITORIAL_IMAGES.reviewerTariq,
-  },
-];
-
 export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
   dossier,
   onSaveReview,
   onClose,
 }) => {
-  const [editorName, setEditorName] = useState(
-    dossier.humanReview.assignedEditor || BOARD_EDITORS[0].name
-  );
-  const [editorTitle, setEditorTitle] = useState(
-    dossier.humanReview.editorTitle || BOARD_EDITORS[0].title
-  );
+  const { user, profile, adminRecord, role } = useAuth();
+  const defaultEditorName =
+    profile?.displayName ||
+    user?.displayName ||
+    (dossier.humanReview.assignedEditor !== "Unassigned"
+      ? dossier.humanReview.assignedEditor
+      : "");
+  const defaultEditorTitle =
+    adminRecord?.title ||
+    (role === "super_admin"
+      ? "Managing Editor & Super Admin"
+      : role === "admin"
+        ? "Editorial Administrator"
+        : role === "editor"
+          ? "Verification Editor"
+          : "Editorial Reviewer");
+
+  const [editorName, setEditorName] = useState(defaultEditorName);
+  const [editorTitle, setEditorTitle] = useState(defaultEditorTitle);
   const [decision, setDecision] = useState<ReviewStatus>(
     dossier.humanReview.status === "pending_review"
       ? "certified"
@@ -83,12 +83,6 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
     if (validationError) setValidationError(null);
   };
 
-  const handleSelectPresetEditor = (preset: (typeof BOARD_EDITORS)[number]) => {
-    setEditorName(preset.name);
-    setEditorTitle(preset.title);
-    if (validationError) setValidationError(null);
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editorName.trim()) {
@@ -111,7 +105,6 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
       }
     }
 
-    const matchedPreset = BOARD_EDITORS.find((ed) => ed.name === editorName.trim());
     const effectiveDecision: ReviewStatus =
       isVerdictChanged && decision === "certified" ? "amended" : decision;
 
@@ -119,7 +112,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
       dossierId: dossier.id,
       editorName: editorName.trim(),
       editorTitle: editorTitle.trim() || "Verification Editor",
-      editorPortrait: matchedPreset?.portrait ?? dossier.humanReview.editorPortrait,
+      editorPortrait: profile?.photoURL || user?.photoURL || dossier.humanReview.editorPortrait,
       decision: effectiveDecision,
       newVerdictGrade,
       newJournalisticRating,
@@ -156,22 +149,11 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
             <span className="text-xs font-semibold text-[#0F172A]">
               Reviewing Editor Identity
             </span>
-            <div className="flex items-center gap-2">
-              {BOARD_EDITORS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => handleSelectPresetEditor(preset)}
-                  className={`px-2.5 py-1 text-xs rounded transition-colors whitespace-nowrap shrink-0 ${
-                    editorName === preset.name
-                      ? "bg-[#1436A0] text-white"
-                      : "bg-[#EDF1F8] text-[#0F172A] hover:bg-[#E1E8F4]"
-                  }`}
-                >
-                  {preset.name}
-                </button>
-              ))}
-            </div>
+            {user?.email && (
+              <span className="text-[11px] font-mono text-[#4C5B73]">
+                Signed in as {user.email}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

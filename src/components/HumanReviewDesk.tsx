@@ -1,19 +1,21 @@
 import React, { useState } from "react";
-import { ArrowRight, CheckCircle2, ClipboardCheck, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, Lock, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
 import type {
   HumanReviewRecord,
   JournalisticRating,
+  PublicEditorProfile,
   ReviewStatus,
   VerdictGrade,
   VerificationDossier,
 } from "../types/esanad";
-import { EDITORIAL_IMAGES } from "../data/seedDossiers";
+import { useAuth } from "../auth/AuthContext";
 import { formatShortDate, REVIEW_STATUS_META, VERDICT_META } from "../utils/verdictMeta";
 import { EditorialSignOffPanel } from "./EditorialSignOffPanel";
 import { useLanguage } from "../i18n/LanguageContext";
 
 interface HumanReviewDeskProps {
   dossiers: VerificationDossier[];
+  editors: PublicEditorProfile[];
   onSelectDossier: (dossierId: string) => void;
   onSaveHumanReview: (payload: {
     dossierId: string;
@@ -26,29 +28,20 @@ interface HumanReviewDeskProps {
     editorialNotes: string;
     checklist: HumanReviewRecord["checklist"];
   }) => void;
+  onOpenAuth: () => void;
+  onOpenAdmin: () => void;
 }
-
-const EDITORIAL_BOARD = [
-  {
-    name: "Dr. Nadia Al-Mansoor",
-    role: "Senior Verification Editor",
-    specialty: "Public Policy, Medical Claims & Institutional Archives",
-    portrait: EDITORIAL_IMAGES.reviewerNadia,
-  },
-  {
-    name: "Tariq Al-Jazairi",
-    role: "Lead Archival Fact-Checker",
-    specialty: "Historical Attribution, Classical Manuscripts & Energy Data",
-    portrait: EDITORIAL_IMAGES.reviewerTariq,
-  },
-];
 
 export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
   dossiers,
+  editors,
   onSelectDossier,
   onSaveHumanReview,
+  onOpenAuth,
+  onOpenAdmin,
 }) => {
   const { t } = useLanguage();
+  const { user, isEditorialStaff } = useAuth();
   const [adjudicatingId, setAdjudicatingId] = useState<string | null>(null);
   const [failedPortraits, setFailedPortraits] = useState<Record<string, boolean>>({});
 
@@ -93,8 +86,8 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
         </div>
       </div>
 
-      {/* Inline Adjudication Panel when an editor opens a dossier for sign-off */}
-      {activeAdjudicationDossier && (
+      {/* Inline Adjudication Panel when verified editorial staff opens a dossier for sign-off */}
+      {activeAdjudicationDossier && isEditorialStaff && (
         <section aria-label="Active editorial sign-off">
           <EditorialSignOffPanel
             dossier={activeAdjudicationDossier}
@@ -191,14 +184,25 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
                           <span>{t.review.inspectChain}</span>
                           <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setAdjudicatingId(dossier.id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] shadow-[0_6px_14px_-6px_rgba(234,88,12,0.65)] transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          <span>{t.review.adjudicateSignOff}</span>
-                        </button>
+                        {isEditorialStaff ? (
+                          <button
+                            type="button"
+                            onClick={() => setAdjudicatingId(dossier.id)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] shadow-[0_6px_14px_-6px_rgba(234,88,12,0.65)] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                            <span>{t.review.adjudicateSignOff}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={user ? onOpenAdmin : onOpenAuth}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>{user ? "Staff Role Required" : "Editor Sign In"}</span>
+                          </button>
+                        )}
                       </div>
                     </article>
                   );
@@ -218,66 +222,74 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
               </span>
             </div>
 
-            <div className="bg-white border border-[#DCE3EF] divide-y divide-[#DCE3EF]">
-              {completedLedger.map((dossier) => {
-                const verdict = VERDICT_META[dossier.verdictGrade];
-                const review = REVIEW_STATUS_META[dossier.humanReview.status];
-                return (
-                  <div
-                    key={dossier.id}
-                    className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F6F8FC]/80 transition-colors"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#4C5B73] font-mono tabular-nums">
-                        <span>{dossier.accessionNumber}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className={`font-sans font-semibold ${verdict.inkClass}`}>
-                          {t.verdictLabels[dossier.verdictGrade]}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className={`font-sans ${review.inkClass}`}>
-                          {t.reviewStatusLabels[dossier.humanReview.status]}
-                        </span>
+            {completedLedger.length === 0 ? (
+              <div className="bg-white border border-[#DCE3EF] p-8 text-center text-xs text-[#4C5B73]">
+                No human-certified or amended dossiers have been signed off yet.
+              </div>
+            ) : (
+              <div className="bg-white border border-[#DCE3EF] divide-y divide-[#DCE3EF]">
+                {completedLedger.map((dossier) => {
+                  const verdict = VERDICT_META[dossier.verdictGrade];
+                  const review = REVIEW_STATUS_META[dossier.humanReview.status];
+                  return (
+                    <div
+                      key={dossier.id}
+                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F6F8FC]/80 transition-colors"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#4C5B73] font-mono tabular-nums">
+                          <span>{dossier.accessionNumber}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className={`font-sans font-semibold ${verdict.inkClass}`}>
+                            {t.verdictLabels[dossier.verdictGrade]}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className={`font-sans ${review.inkClass}`}>
+                            {t.reviewStatusLabels[dossier.humanReview.status]}
+                          </span>
+                        </div>
+                        <h3 className="font-serif text-xl font-semibold text-[#0F172A] truncate">
+                          <button
+                            type="button"
+                            onClick={() => onSelectDossier(dossier.id)}
+                            className="hover:text-[#1436A0] transition-colors text-start"
+                          >
+                            {dossier.headline}
+                          </button>
+                        </h3>
+                        <p className="text-xs text-[#4C5B73]">
+                          {t.review.signedBy}{" "}
+                          <strong className="text-[#0F172A]">{dossier.humanReview.assignedEditor}</strong>
+                          {dossier.humanReview.reviewedAt
+                            ? ` · ${formatShortDate(dossier.humanReview.reviewedAt)}`
+                            : ""}
+                        </p>
                       </div>
-                      <h3 className="font-serif text-xl font-semibold text-[#0F172A] truncate">
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        {isEditorialStaff && (
+                          <button
+                            type="button"
+                            onClick={() => setAdjudicatingId(dossier.id)}
+                            className="text-xs font-medium text-[#4C5B73] hover:text-[#0F172A] whitespace-nowrap"
+                          >
+                            {t.review.reopen}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onSelectDossier(dossier.id)}
-                          className="hover:text-[#1436A0] transition-colors text-start"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1436A0] hover:underline whitespace-nowrap"
                         >
-                          {dossier.headline}
+                          <span>{t.review.viewDossier}</span>
+                          <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                         </button>
-                      </h3>
-                      <p className="text-xs text-[#4C5B73]">
-                        {t.review.signedBy}{" "}
-                        <strong className="text-[#0F172A]">{dossier.humanReview.assignedEditor}</strong>
-                        {dossier.humanReview.reviewedAt
-                          ? ` · ${formatShortDate(dossier.humanReview.reviewedAt)}`
-                          : ""}
-                      </p>
+                      </div>
                     </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setAdjudicatingId(dossier.id)}
-                        className="text-xs font-medium text-[#4C5B73] hover:text-[#0F172A] whitespace-nowrap"
-                      >
-                        {t.review.reopen}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectDossier(dossier.id)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1436A0] hover:underline whitespace-nowrap"
-                      >
-                        <span>{t.review.viewDossier}</span>
-                        <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
 
@@ -294,30 +306,53 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
             </div>
 
             <div className="space-y-5">
-              {EDITORIAL_BOARD.map((member) => (
-                <div key={member.name} className="flex items-start gap-4">
-                  {!failedPortraits[member.name] ? (
-                    <img
-                      src={member.portrait}
-                      alt={`${member.name}, ${member.role}`}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setFailedPortraits((prev) => ({ ...prev, [member.name]: true }))
-                      }
-                      className="w-16 h-16 rounded-md object-cover border border-[#DCE3EF] shrink-0"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-md bg-[#EDF1F8] border border-[#DCE3EF] flex items-center justify-center text-[#1436A0] shrink-0">
-                      <UserCheck className="w-6 h-6" />
-                    </div>
-                  )}
-                  <div className="space-y-1 min-w-0">
-                    <h3 className="text-sm font-semibold text-white">{member.name}</h3>
-                    <p className="text-xs font-medium text-[#FB923C]">{member.role}</p>
-                    <p className="text-xs text-white/75 leading-relaxed">{member.specialty}</p>
-                  </div>
+              {editors.length === 0 ? (
+                <div className="space-y-3 text-xs text-white/75 leading-relaxed">
+                  <p>
+                    No editorial board profiles are registered yet. Appointed editors and
+                    administrators appear here automatically once they sign in.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={user ? onOpenAdmin : onOpenAuth}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition-colors"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#FB923C]" />
+                    <span>{user ? "Open Admin Console" : "Editorial Sign In"}</span>
+                  </button>
                 </div>
-              ))}
+              ) : (
+                editors.map((member) => (
+                  <div key={member.uid} className="flex items-start gap-4">
+                    {member.photoURL && !failedPortraits[member.uid] ? (
+                      <img
+                        src={member.photoURL}
+                        alt={`${member.displayName}, ${member.title}`}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedPortraits((prev) => ({ ...prev, [member.uid]: true }))
+                        }
+                        className="w-14 h-14 rounded-md object-cover border border-white/20 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-md bg-white/10 border border-white/20 flex items-center justify-center text-[#FB923C] shrink-0">
+                        <UserCheck className="w-6 h-6" />
+                      </div>
+                    )}
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-sm font-semibold text-white truncate">
+                        {member.displayName}
+                      </h3>
+                      <p className="text-xs font-medium text-[#FB923C]">{member.title}</p>
+                      {member.specialty && (
+                        <p className="text-xs text-white/75 leading-relaxed">
+                          {member.specialty}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 

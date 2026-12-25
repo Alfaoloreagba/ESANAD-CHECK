@@ -1,10 +1,16 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { AuthProvider } from "./auth/AuthContext.tsx";
 import { LanguageProvider } from "./i18n/LanguageContext.tsx";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
-  <LanguageProvider>
-    <App />
-  </LanguageProvider>
+  <ErrorBoundary>
+    <LanguageProvider>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </LanguageProvider>
+  </ErrorBoundary>
 );

@@ -241,8 +241,66 @@ export interface VerificationDossier {
   defectsIdentified: EvidentiaryDefect[];
   humanReviewQuestions: string[];
   groundedCitations: GroundedWebCitation[];
+  submittedByUid?: string;
+  visibility?: "public" | "hidden";
+  featured?: boolean;
+  reviewStatus?: ReviewStatus;
   humanReview: HumanReviewRecord;
   auditTrail: AuditLogEntry[];
 }
 
-export type AppView = "verify" | "archive" | "review" | "methodology";
+export type AppView = "verify" | "archive" | "review" | "methodology" | "admin";
+
+export type UserRole = "member" | "editor" | "admin" | "super_admin";
+
+export interface AppUserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: UserRole;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AdminRoleRecord {
+  uid: string;
+  role: "editor" | "admin" | "super_admin";
+  displayName: string;
+  title: string;
+  grantedBy: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicEditorProfile {
+  uid: string;
+  displayName: string;
+  title: string;
+  specialty?: string;
+  role: "editor" | "admin" | "super_admin";
+  photoURL?: string;
+  updatedAt?: string;
+}
+
+export interface SiteSettings {
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementType: "info" | "warning";
+  submissionsEnabled: boolean;
+  requireHumanApprovalForPublic: boolean;
+  maintenanceNotice: string;
+  editorialContactEmail: string;
+  updatedByUid?: string;
+  updatedAt?: string;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  action: string;
+  targetId: string;
+  details: string;
+  createdAt?: string;
+}

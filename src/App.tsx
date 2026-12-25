@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, Info, LogIn, X } from "lucide-react";
 import type {
   AppView,
   DetectedInputType,
@@ -7,13 +8,26 @@ import type {
   HumanReviewRecord,
   IsnadLink,
   JournalisticRating,
+  PublicEditorProfile,
   ReviewStatus,
+  SiteSettings,
   SourceAssessment,
   SubmittedAttachmentMeta,
   VerdictGrade,
   VerificationDossier,
 } from "./types/esanad";
-import { EDITORIAL_IMAGES, SEED_DOSSIERS } from "./data/seedDossiers";
+import { useAuth } from "./auth/AuthContext";
+import {
+  DEFAULT_SITE_SETTINGS,
+  fetchAllDossiersForStaff,
+  fetchPublicDossiers,
+  fetchPublicEditors,
+  fetchSiteSettings,
+  fetchUserOwnDossiers,
+  saveDossierEvidenceUpdate,
+  saveEditorialReviewUpdate,
+  saveNewDossier,
+} from "./lib/firestoreService";
 import {
   deriveJournalisticVerdict,
   JOURNALISTIC_RATING_META,
@@ -28,67 +42,9 @@ import { DossierReportView } from "./components/DossierReportView";
 import { ArchiveView } from "./components/ArchiveView";
 import { HumanReviewDesk } from "./components/HumanReviewDesk";
 import { MethodologyView } from "./components/MethodologyView";
+import { AdminConsoleView } from "./components/AdminConsoleView";
+import { AuthModal } from "./components/AuthModal";
 import { useLanguage } from "./i18n/LanguageContext";
-
-const STORAGE_KEY = "esanad_check_dossiers_v1";
-
-function loadInitialDossiers(): VerificationDossier[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return SEED_DOSSIERS;
-    const parsed = JSON.parse(raw) as VerificationDossier[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      // Preserve all user-created dossiers and human review decisions while backfilling
-      // newly added evidentiary metadata fields on matching seed records.
-      const seedMap = new Map(SEED_DOSSIERS.map((s) => [s.id, s]));
-      return parsed.map((item) => {
-        const seed = seedMap.get(item.id);
-        if (!seed) return item;
-        return {
-          ...item,
-          journalisticVerdict: item.journalisticVerdict ?? seed.journalisticVerdict,
-          provenanceAssessment: item.provenanceAssessment ?? seed.provenanceAssessment,
-          claimBreakdown:
-            item.claimBreakdown && item.claimBreakdown.length > 0
-              ? item.claimBreakdown
-              : seed.claimBreakdown,
-          urlValidation: item.urlValidation ?? seed.urlValidation,
-          isnadChain: item.isnadChain.map((link) => {
-            const seedLink = seed.isnadChain.find((l) => l.id === link.id);
-            if (!seedLink) return link;
-            return {
-              ...link,
-              evidenceBasis: link.evidenceBasis ?? seedLink.evidenceBasis,
-              relationshipVerified:
-                link.relationshipVerified ?? seedLink.relationshipVerified,
-              urlStatus: link.urlStatus ?? seedLink.urlStatus,
-            };
-          }),
-          sourceAssessments: item.sourceAssessments.map((src) => {
-            const seedSrc = seed.sourceAssessments.find((s) => s.id === src.id);
-            if (!seedSrc) return src;
-            return {
-              ...src,
-              criteriaBasis: src.criteriaBasis ?? seedSrc.criteriaBasis,
-              urlStatus: src.urlStatus ?? seedSrc.urlStatus,
-            };
-          }),
-          evidenceCrossChecks: item.evidenceCrossChecks.map((ev) => {
-            const seedEv = seed.evidenceCrossChecks.find((e) => e.id === ev.id);
-            if (!seedEv) return ev;
-            return {
-              ...ev,
-              urlStatus: ev.urlStatus ?? seedEv.urlStatus,
-            };
-          }),
-        };
-      });
-    }
-    return SEED_DOSSIERS;
-  } catch {
-    return SEED_DOSSIERS;
-  }
-}
 
 function normalizeVerdictGrade(raw: unknown): VerdictGrade {
   if (
@@ -129,7 +85,7 @@ function buildDossierFromApiResponse(
     const match = item.accessionNumber.match(/(\d+)$/);
     const num = match ? Number.parseInt(match[1], 10) : 0;
     return Number.isFinite(num) && num > max ? num : max;
-  }, 421);
+  }, 0);
   const seq = String(maxSeq + 1).padStart(4, "0");
   const accessionNumber = `ESN-${new Date().getFullYear()}-${seq}`;
 
@@ -486,9 +442,8 @@ function buildDossierFromApiResponse(
       : [],
     humanReview: {
       status: "pending_review",
-      assignedEditor: "Dr. Nadia Al-Mansoor",
-      editorTitle: "Senior Verification Editor",
-      editorPortrait: EDITORIAL_IMAGES.reviewerNadia,
+      assignedEditor: "Unassigned",
+      editorTitle: "Awaiting Editor Assignment",
       originalAiVerdict: grade,
       checklist: {
         primarySourceInspected: false,
@@ -513,20 +468,68 @@ function buildDossierFromApiResponse(
 
 export function App() {
   const { language, t } = useLanguage();
-  const [dossiers, setDossiers] = useState<VerificationDossier[]>(loadInitialDossiers);
+  const { user, profile, authReady, isVerified, isEditorialStaff } = useAuth();
+  const [dossiers, setDossiers] = useState<VerificationDossier[]>([]);
+  const [editors, setEditors] = useState<PublicEditorProfile[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [dataLoading, setDataLoading] = useState(true);
   const [activeView, setActiveView] = useState<AppView>("verify");
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationStageIndex, setVerificationStageIndex] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{
+    kind: "info" | "success" | "warn";
+    message: string;
+    showSignIn?: boolean;
+  } | null>(null);
+
+  const loadLiveData = useCallback(async () => {
+    setDataLoading(true);
+    try {
+      const [settingsResult, editorsResult] = await Promise.allSettled([
+        fetchSiteSettings(),
+        fetchPublicEditors(),
+      ]);
+
+      if (settingsResult.status === "fulfilled") {
+        setSiteSettings(settingsResult.value);
+      }
+      if (editorsResult.status === "fulfilled") {
+        setEditors(editorsResult.value);
+      }
+
+      if (isEditorialStaff) {
+        const all = await fetchAllDossiersForStaff();
+        setDossiers(all);
+      } else {
+        const publicList = await fetchPublicDossiers();
+        if (user && isVerified) {
+          const ownList = await fetchUserOwnDossiers(user.uid).catch(() => [] as VerificationDossier[]);
+          const mergedMap = new Map<string, VerificationDossier>();
+          for (const item of [...ownList, ...publicList]) {
+            mergedMap.set(item.id, item);
+          }
+          const merged = Array.from(mergedMap.values()).sort((a, b) =>
+            (b.submittedAt || "").localeCompare(a.submittedAt || "")
+          );
+          setDossiers(merged);
+        } else {
+          setDossiers(publicList);
+        }
+      }
+    } catch {
+      // Leave current state intact on transient read error
+    } finally {
+      setDataLoading(false);
+    }
+  }, [user, isVerified, isEditorialStaff]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(dossiers));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [dossiers]);
+    if (!authReady) return;
+    void loadLiveData();
+  }, [authReady, loadLiveData]);
 
   // Smooth stage progression while live verification request is in flight
   useEffect(() => {
@@ -637,9 +640,46 @@ export function App() {
         }
       );
 
-      setDossiers((prev) => [newDossier, ...prev]);
-      setSelectedDossierId(newDossier.id);
+      const targetVisibility: "public" | "hidden" =
+        siteSettings.requireHumanApprovalForPublic ? "hidden" : "public";
+      const enrichedDossier: VerificationDossier = {
+        ...newDossier,
+        submittedByUid: user?.uid ?? "",
+        visibility: targetVisibility,
+        featured: false,
+        reviewStatus: "pending_review",
+      };
+
+      setDossiers((prev) => [enrichedDossier, ...prev]);
+      setSelectedDossierId(enrichedDossier.id);
       window.scrollTo({ top: 0, behavior: "smooth" });
+
+      if (user && isVerified) {
+        try {
+          await saveNewDossier(enrichedDossier, user.uid, targetVisibility);
+          setSyncNotice({
+            kind: "success",
+            message:
+              targetVisibility === "hidden"
+                ? "Dossier saved to the live review queue. An editor will publish it after sign-off."
+                : "Dossier saved to the live ESANAD archive.",
+          });
+        } catch {
+          setSyncNotice({
+            kind: "warn",
+            message:
+              "Report generated below, but saving to the live database failed. Check your connection or submissions setting.",
+          });
+        }
+      } else {
+        setSyncNotice({
+          kind: "info",
+          showSignIn: true,
+          message: user
+            ? "Verify your email address to publish new dossiers to the shared archive."
+            : "Report generated below for this session. Sign in with Google or email to publish dossiers to the shared live archive.",
+        });
+      }
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof Error
@@ -663,76 +703,96 @@ export function App() {
     checklist: HumanReviewRecord["checklist"];
   }) => {
     const nowIso = new Date().toISOString();
-    setDossiers((prev) =>
-      prev.map((d) => {
-        if (d.id !== payload.dossierId) return d;
-        const originalAi = d.humanReview.originalAiVerdict ?? d.verdictGrade;
-        const currentJournalistic = deriveJournalisticVerdict(d);
-        const originalJournalistic =
-          d.humanReview.originalJournalisticRating ?? currentJournalistic.rating;
-        const nextJournalisticRating =
-          payload.newJournalisticRating ?? currentJournalistic.rating;
-        const overridden =
-          payload.newVerdictGrade !== originalAi ||
-          nextJournalisticRating !== originalJournalistic;
-        const newMeta = VERDICT_META[payload.newVerdictGrade];
-        const newJournalisticMeta = JOURNALISTIC_RATING_META[nextJournalisticRating];
-        const actionLabel =
-          payload.decision === "certified"
-            ? "Certified & Published"
-            : payload.decision === "amended"
-            ? `Amended Verdict (${newJournalisticMeta.shortLabel} / ${newMeta.arabicTerm})`
-            : payload.decision === "in_peer_review"
+    const target = dossiers.find((d) => d.id === payload.dossierId);
+    if (!target || !user || !isEditorialStaff) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const originalAi = target.humanReview.originalAiVerdict ?? target.verdictGrade;
+    const currentJournalistic = deriveJournalisticVerdict(target);
+    const originalJournalistic =
+      target.humanReview.originalJournalisticRating ?? currentJournalistic.rating;
+    const nextJournalisticRating =
+      payload.newJournalisticRating ?? currentJournalistic.rating;
+    const overridden =
+      payload.newVerdictGrade !== originalAi ||
+      nextJournalisticRating !== originalJournalistic;
+    const newMeta = VERDICT_META[payload.newVerdictGrade];
+    const newJournalisticMeta = JOURNALISTIC_RATING_META[nextJournalisticRating];
+    const actionLabel =
+      payload.decision === "certified"
+        ? "Certified & Published"
+        : payload.decision === "amended"
+          ? `Amended Verdict (${newJournalisticMeta.shortLabel} / ${newMeta.arabicTerm})`
+          : payload.decision === "in_peer_review"
             ? "Escalated to Secondary Peer Review"
             : "Updated Editorial Review Notes";
 
-        return {
-          ...d,
-          verdictGrade: payload.newVerdictGrade,
-          verdictLabel: newMeta.fullLabel,
-          journalisticVerdict: {
-            rating: nextJournalisticRating,
-            label: newJournalisticMeta.label,
-            rationale:
-              nextJournalisticRating !== currentJournalistic.rating
-                ? `Amended during human editorial review: ${payload.editorialNotes}`
-                : currentJournalistic.rationale,
-          },
-          provenanceAssessment: d.provenanceAssessment
-            ? {
-                ...d.provenanceAssessment,
-                grade: payload.newVerdictGrade,
-                label: newMeta.fullLabel,
-              }
-            : undefined,
-          humanReview: {
-            ...d.humanReview,
-            status: payload.decision,
-            assignedEditor: payload.editorName,
-            editorTitle: payload.editorTitle,
-            editorPortrait: payload.editorPortrait ?? d.humanReview.editorPortrait,
-            reviewedAt: nowIso,
-            editorialNotes: payload.editorialNotes,
-            verdictOverridden: overridden,
-            originalAiVerdict: originalAi,
-            originalJournalisticRating: originalJournalistic,
-            checklist: payload.checklist,
-          },
-          auditTrail: [
-            ...d.auditTrail,
-            {
-              id: `audit-${Date.now()}`,
-              timestamp: nowIso,
-              actor: payload.editorName,
-              actorRole: payload.editorTitle,
-              action: actionLabel,
-              rationale: payload.editorialNotes,
-              verdictAtStep: payload.newVerdictGrade,
-            },
-          ],
-        };
-      })
-    );
+    const updatedDossier: VerificationDossier = {
+      ...target,
+      verdictGrade: payload.newVerdictGrade,
+      verdictLabel: newMeta.fullLabel,
+      reviewStatus: payload.decision,
+      journalisticVerdict: {
+        rating: nextJournalisticRating,
+        label: newJournalisticMeta.label,
+        rationale:
+          nextJournalisticRating !== currentJournalistic.rating
+            ? `Amended during human editorial review: ${payload.editorialNotes}`
+            : currentJournalistic.rationale,
+      },
+      provenanceAssessment: target.provenanceAssessment
+        ? {
+            ...target.provenanceAssessment,
+            grade: payload.newVerdictGrade,
+            label: newMeta.fullLabel,
+          }
+        : undefined,
+      humanReview: {
+        ...target.humanReview,
+        status: payload.decision,
+        assignedEditor: payload.editorName,
+        editorTitle: payload.editorTitle,
+        editorPortrait: payload.editorPortrait ?? target.humanReview.editorPortrait,
+        reviewedAt: nowIso,
+        editorialNotes: payload.editorialNotes,
+        verdictOverridden: overridden,
+        originalAiVerdict: originalAi,
+        originalJournalisticRating: originalJournalistic,
+        checklist: payload.checklist,
+      },
+      auditTrail: [
+        ...target.auditTrail,
+        {
+          id: `audit-${Date.now()}`,
+          timestamp: nowIso,
+          actor: payload.editorName,
+          actorRole: payload.editorTitle,
+          action: actionLabel,
+          rationale: payload.editorialNotes,
+          verdictAtStep: payload.newVerdictGrade,
+        },
+      ],
+    };
+
+    setDossiers((prev) => prev.map((d) => (d.id === target.id ? updatedDossier : d)));
+
+    void saveEditorialReviewUpdate(
+      updatedDossier,
+      user.uid,
+      profile?.displayName || payload.editorName
+    ).then(() => {
+      setSyncNotice({
+        kind: "success",
+        message: `Editorial sign-off recorded for ${target.accessionNumber}.`,
+      });
+    }).catch(() => {
+      setSyncNotice({
+        kind: "warn",
+        message: `Could not persist review update for ${target.accessionNumber}.`,
+      });
+    });
   };
 
   const handleAppendEvidence = (
@@ -741,33 +801,43 @@ export function App() {
     citations: Array<{ url: string; title?: string }>
   ) => {
     const nowIso = new Date().toISOString();
-    setDossiers((prev) =>
-      prev.map((d) => {
-        if (d.id !== dossierId) return d;
-        const existingUrls = new Set(d.groundedCitations.map((c) => c.url));
-        const mergedCitations = [
-          ...d.groundedCitations,
-          ...citations.filter((c) => c.url && !existingUrls.has(c.url)),
-        ];
-        return {
-          ...d,
-          evidenceCrossChecks: [evidence, ...d.evidenceCrossChecks],
-          groundedCitations: mergedCitations,
-          auditTrail: [
-            ...d.auditTrail,
-            {
-              id: `audit-ev-${Date.now()}`,
-              timestamp: nowIso,
-              actor: d.humanReview.assignedEditor,
-              actorRole: "Targeted Evidence Cross-Check",
-              action: `Added Evidence: ${evidence.title}`,
-              rationale: evidence.detail,
-              verdictAtStep: d.verdictGrade,
-            },
-          ],
-        };
-      })
-    );
+    const target = dossiers.find((d) => d.id === dossierId);
+    if (!target) return;
+
+    const existingUrls = new Set(target.groundedCitations.map((c) => c.url));
+    const mergedCitations = [
+      ...target.groundedCitations,
+      ...citations.filter((c) => c.url && !existingUrls.has(c.url)),
+    ];
+    const updatedDossier: VerificationDossier = {
+      ...target,
+      evidenceCrossChecks: [evidence, ...target.evidenceCrossChecks],
+      groundedCitations: mergedCitations,
+      auditTrail: [
+        ...target.auditTrail,
+        {
+          id: `audit-ev-${Date.now()}`,
+          timestamp: nowIso,
+          actor: profile?.displayName || user?.displayName || target.humanReview.assignedEditor,
+          actorRole: "Targeted Evidence Cross-Check",
+          action: `Added Evidence: ${evidence.title}`,
+          rationale: evidence.detail,
+          verdictAtStep: target.verdictGrade,
+        },
+      ],
+    };
+
+    setDossiers((prev) => prev.map((d) => (d.id === dossierId ? updatedDossier : d)));
+
+    const isOwner = Boolean(user && target.submittedByUid && target.submittedByUid === user.uid);
+    if (user && isVerified && (isEditorialStaff || isOwner)) {
+      void saveDossierEvidenceUpdate(updatedDossier, isEditorialStaff).catch(() => {
+        setSyncNotice({
+          kind: "warn",
+          message: "Evidence attached locally, but syncing to Firestore failed.",
+        });
+      });
+    }
   };
 
   const selectedDossier = selectedDossierId
@@ -776,11 +846,72 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F8FC] text-[#0F172A]">
+      {/* Live Site Announcement Banner controlled from Admin Console */}
+      {siteSettings.announcementEnabled && siteSettings.announcementText.trim() && (
+        <div
+          role="status"
+          className={`px-4 py-2 text-center text-xs font-medium no-print ${
+            siteSettings.announcementType === "warning"
+              ? "bg-[#FEF3C7] text-[#92400E] border-b border-[#F59E0B]/30"
+              : "bg-[#1436A0] text-white"
+          }`}
+        >
+          {siteSettings.announcementText}
+        </div>
+      )}
+
       <TopBar
         activeView={activeView}
         onNavigate={handleNavigate}
         onStartNewVerification={handleStartNewVerification}
+        onOpenAuth={() => setAuthModalOpen(true)}
       />
+
+      {syncNotice && (
+        <div className="max-w-7xl w-full mx-auto px-6 pt-4 no-print">
+          <div
+            role="status"
+            className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border text-xs ${
+              syncNotice.kind === "success"
+                ? "bg-[#ECFDF5] border-[#0F6A3C]/25 text-[#0F6A3C]"
+                : syncNotice.kind === "warn"
+                  ? "bg-[#FEF3C7] border-[#D97706]/30 text-[#92400E]"
+                  : "bg-[#EFF6FF] border-[#1436A0]/25 text-[#1436A0]"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {syncNotice.kind === "success" ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : syncNotice.kind === "warn" ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <Info className="w-4 h-4 shrink-0" />
+              )}
+              <span>{syncNotice.message}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {syncNotice.showSignIn && !user && (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1436A0] text-white font-semibold hover:bg-[#0E287A] transition-colors"
+                >
+                  <LogIn className="w-3 h-3" />
+                  <span>Sign In</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSyncNotice(null)}
+                aria-label="Dismiss notice"
+                className="p-0.5 hover:opacity-75"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         {selectedDossier ? (
@@ -788,6 +919,8 @@ export function App() {
             key={selectedDossier.id}
             dossier={selectedDossier}
             backLabel={activeView === "review" ? t.dossier.backToReview : t.dossier.backToArchive}
+            canReview={isEditorialStaff}
+            onRequireAuth={() => setAuthModalOpen(true)}
             onBack={() => {
               setSelectedDossierId(null);
               if (activeView === "verify") {
@@ -800,6 +933,7 @@ export function App() {
         ) : activeView === "verify" ? (
           <ClaimIntakeView
             dossiers={dossiers}
+            siteSettings={siteSettings}
             isVerifying={isVerifying}
             verificationStageIndex={verificationStageIndex}
             errorMessage={errorMessage}
@@ -810,20 +944,36 @@ export function App() {
           />
         ) : activeView === "archive" ? (
           <ArchiveView
-            dossiers={dossiers}
+            dossiers={dataLoading && dossiers.length === 0 ? [] : dossiers}
             onSelectDossier={handleSelectDossier}
             onStartNewVerification={handleStartNewVerification}
           />
         ) : activeView === "review" ? (
           <HumanReviewDesk
             dossiers={dossiers}
+            editors={editors}
             onSelectDossier={handleSelectDossier}
             onSaveHumanReview={handleSaveHumanReview}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenAdmin={() => handleNavigate("admin")}
+          />
+        ) : activeView === "admin" ? (
+          <AdminConsoleView
+            dossiers={dossiers}
+            siteSettings={siteSettings}
+            onRefreshData={loadLiveData}
+            onSelectDossier={handleSelectDossier}
+            onSiteSettingsSaved={(next) => setSiteSettings(next)}
           />
         ) : (
           <MethodologyView onStartNewVerification={handleStartNewVerification} />
         )}
       </main>
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+      />
 
       <footer className="bg-[#0B1E59] text-white/80 mt-16 no-print">
         <div className="h-[2px] w-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#1436A0]" aria-hidden="true" />
@@ -869,6 +1019,13 @@ export function App() {
               className="hover:text-[#FB923C] transition-colors"
             >
               {t.nav.methodology}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("admin")}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              Admin
             </button>
           </div>
         </div>

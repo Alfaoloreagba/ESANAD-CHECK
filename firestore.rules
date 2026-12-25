@@ -1,0 +1,375 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'esanadmedia@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminRoleValue() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+    }
+
+    function isEditorialStaff() {
+      return isBootstrappedSuperAdmin() || (
+        hasAdminDoc() && adminRoleValue() in ['editor', 'admin', 'super_admin']
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        hasAdminDoc() && adminRoleValue() in ['admin', 'super_admin']
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        hasAdminDoc() && adminRoleValue() == 'super_admin'
+      );
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidOptionalString(data, 'photoURL', 512)
+        && data.role in ['member', 'editor', 'admin', 'super_admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, adminId) {
+      return data.keys().hasAll(['uid', 'role', 'displayName', 'title', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'displayName', 'title', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && data.role in ['editor', 'admin', 'super_admin']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 && isValidId(data.grantedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicEditor(data, editorId) {
+      return data.keys().hasAll(['uid', 'displayName', 'title', 'role', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'title', 'specialty', 'role', 'photoURL', 'updatedAt'])
+        && data.uid is string && data.uid == editorId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidOptionalString(data, 'specialty', 240)
+        && data.role in ['editor', 'admin', 'super_admin']
+        && isValidOptionalString(data, 'photoURL', 512)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDossier(data, dossierId) {
+      return data.keys().hasAll([
+          'id', 'accessionNumber', 'submittedAt', 'submittedByUid',
+          'visibility', 'featured', 'claimText', 'headline', 'category',
+          'verdictGrade', 'verdictLabel', 'confidenceScore', 'executiveSummary',
+          'reviewStatus', 'matnAnalysis', 'isnadChain', 'sourceAssessments',
+          'evidenceCrossChecks', 'defectsIdentified', 'humanReviewQuestions',
+          'groundedCitations', 'humanReview', 'auditTrail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'accessionNumber', 'submittedAt', 'submittedByUid',
+          'visibility', 'featured', 'claimText', 'submittedSourceUrl',
+          'submittedUrls', 'detectedInputType', 'submittedAttachments',
+          'extractedEvidence', 'headline', 'category', 'verdictGrade',
+          'verdictLabel', 'confidenceScore', 'journalisticVerdict',
+          'provenanceAssessment', 'claimBreakdown', 'urlValidation',
+          'executiveSummary', 'reviewStatus', 'matnAnalysis', 'isnadChain',
+          'sourceAssessments', 'evidenceCrossChecks', 'defectsIdentified',
+          'humanReviewQuestions', 'groundedCitations', 'humanReview',
+          'auditTrail', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == dossierId && isValidId(data.id)
+        && data.accessionNumber is string && data.accessionNumber.size() >= 3 && data.accessionNumber.size() <= 40
+        && data.submittedAt is string && data.submittedAt.size() >= 1 && data.submittedAt.size() <= 40
+        && data.submittedByUid is string && isValidId(data.submittedByUid)
+        && data.visibility in ['public', 'hidden']
+        && data.featured is bool
+        && data.claimText is string && data.claimText.size() >= 1 && data.claimText.size() <= 5000
+        && isValidOptionalString(data, 'submittedSourceUrl', 2048)
+        && isValidOptionalString(data, 'detectedInputType', 32)
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 300
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.verdictGrade in ['sahih', 'hasan', 'daif', 'mawdu', 'muallaq']
+        && data.verdictLabel is string && data.verdictLabel.size() >= 1 && data.verdictLabel.size() <= 160
+        && data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100
+        && data.executiveSummary is string && data.executiveSummary.size() <= 4000
+        && data.reviewStatus in ['pending_review', 'in_peer_review', 'certified', 'amended']
+        && data.matnAnalysis is map
+        && data.humanReview is map
+        && data.humanReview.status == data.reviewStatus
+        && data.isnadChain is list && data.isnadChain.size() <= 40
+        && data.sourceAssessments is list && data.sourceAssessments.size() <= 40
+        && data.evidenceCrossChecks is list && data.evidenceCrossChecks.size() <= 60
+        && data.defectsIdentified is list && data.defectsIdentified.size() <= 40
+        && data.humanReviewQuestions is list && data.humanReviewQuestions.size() <= 20
+        && (data.humanReviewQuestions.size() == 0 || data.humanReviewQuestions[0] is string)
+        && data.groundedCitations is list && data.groundedCitations.size() <= 60
+        && data.auditTrail is list && data.auditTrail.size() >= 1 && data.auditTrail.size() <= 100
+        && (!('submittedUrls' in data) || (data.submittedUrls is list && data.submittedUrls.size() <= 8 && (data.submittedUrls.size() == 0 || data.submittedUrls[0] is string)))
+        && (!('submittedAttachments' in data) || (data.submittedAttachments is list && data.submittedAttachments.size() <= 5))
+        && (!('claimBreakdown' in data) || (data.claimBreakdown is list && data.claimBreakdown.size() <= 20))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'announcementEnabled', 'announcementText', 'announcementType',
+          'submissionsEnabled', 'requireHumanApprovalForPublic',
+          'maintenanceNotice', 'editorialContactEmail', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'announcementEnabled', 'announcementText', 'announcementType',
+          'submissionsEnabled', 'requireHumanApprovalForPublic',
+          'maintenanceNotice', 'editorialContactEmail', 'updatedByUid', 'updatedAt'
+        ])
+        && data.announcementEnabled is bool
+        && data.announcementText is string && data.announcementText.size() <= 400
+        && data.announcementType in ['info', 'warning']
+        && data.submissionsEnabled is bool
+        && data.requireHumanApprovalForPublic is bool
+        && data.maintenanceNotice is string && data.maintenanceNotice.size() <= 400
+        && data.editorialContactEmail is string && data.editorialContactEmail.size() <= 254
+        && data.updatedByUid is string && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'action', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'action', 'targetId', 'details', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.details is string && data.details.size() <= 1000
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // ---- Users (Private PII Isolated) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'member'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt'])
+            && (isSuperAdmin() || (existing().role != 'super_admin' && incoming().role != 'super_admin')))
+        );
+
+      allow delete: if isValidId(userId) && isSuperAdmin() && request.auth.uid != userId;
+    }
+
+    // ---- Admins / RBAC Registry ----
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(adminId)
+        && isVerified()
+        && isValidAdminRole(incoming(), adminId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedSuperAdmin() && adminId == request.auth.uid && incoming().role == 'super_admin')
+          || (isSuperAdmin())
+          || (isAdmin() && incoming().role in ['editor', 'admin'])
+        );
+
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminRole(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'title', 'grantedBy', 'updatedAt'])
+        && (isSuperAdmin() || (existing().role != 'super_admin' && incoming().role != 'super_admin'));
+
+      allow delete: if isValidId(adminId)
+        && isAdmin()
+        && adminId != request.auth.uid
+        && (isSuperAdmin() || existing().role != 'super_admin');
+    }
+
+    // ---- Public Editorial Board (Non-PII) ----
+    match /editors/{editorId} {
+      allow get: if isValidId(editorId);
+      allow list: if resource.data.role in ['editor', 'admin', 'super_admin'];
+
+      allow create: if isValidId(editorId)
+        && isAdmin()
+        && isValidPublicEditor(incoming(), editorId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(editorId)
+        && isValidPublicEditor(incoming(), editorId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'specialty', 'role', 'photoURL', 'updatedAt']))
+          || (isEditorialStaff() && request.auth.uid == editorId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'specialty', 'photoURL', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(editorId) && isAdmin();
+    }
+
+    // ---- Live Verification Dossiers ----
+    match /dossiers/{dossierId} {
+      allow get: if isValidId(dossierId) && (
+        existing().visibility == 'public'
+        || (isSignedIn() && existing().submittedByUid == request.auth.uid)
+        || isEditorialStaff()
+      );
+
+      allow list: if resource.data.visibility == 'public'
+        || (isSignedIn() && resource.data.submittedByUid == request.auth.uid)
+        || isEditorialStaff();
+
+      allow create: if isValidId(dossierId)
+        && isVerified()
+        && isValidDossier(incoming(), dossierId)
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().reviewStatus == 'pending_review'
+        && incoming().featured == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isEditorialStaff()
+          || !exists(/databases/$(database)/documents/settings/site)
+          || (
+            get(/databases/$(database)/documents/settings/site).data.submissionsEnabled == true
+            && (
+              get(/databases/$(database)/documents/settings/site).data.requireHumanApprovalForPublic == false
+              || incoming().visibility == 'hidden'
+            )
+          )
+        );
+
+      allow update: if isValidId(dossierId)
+        && isVerified()
+        && isValidDossier(incoming(), dossierId)
+        && incoming().id == existing().id
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Editorial review / evidence append / moderation by verified editors or admins
+          (isEditorialStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'verdictGrade', 'verdictLabel', 'journalisticVerdict', 'provenanceAssessment',
+            'reviewStatus', 'humanReview', 'evidenceCrossChecks', 'groundedCitations',
+            'auditTrail', 'visibility', 'featured', 'updatedAt'
+          ]))
+          // Action: Submitter appends a targeted cross-check while still pending review
+          || (request.auth.uid == existing().submittedByUid
+            && existing().reviewStatus in ['pending_review', 'in_peer_review']
+            && incoming().reviewStatus == existing().reviewStatus
+            && incoming().verdictGrade == existing().verdictGrade
+            && incoming().visibility == existing().visibility
+            && incoming().featured == existing().featured
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'evidenceCrossChecks', 'groundedCitations', 'auditTrail', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(dossierId) && isAdmin();
+    }
+
+    // ---- Site Settings (Singleton: site) ----
+    match /settings/{settingId} {
+      allow get: if settingId == 'site';
+      allow list: if false;
+
+      allow create: if settingId == 'site'
+        && isAdmin()
+        && isValidSiteSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if settingId == 'site'
+        && isAdmin()
+        && isValidSiteSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'announcementEnabled', 'announcementText', 'announcementType',
+          'submissionsEnabled', 'requireHumanApprovalForPublic',
+          'maintenanceNotice', 'editorialContactEmail', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---- Immutable Admin Audit Trail ----
+    match /adminLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(logId)
+        && isEditorialStaff()
+        && isValidAdminAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}

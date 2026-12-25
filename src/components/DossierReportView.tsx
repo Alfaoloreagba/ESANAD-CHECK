@@ -48,6 +48,8 @@ import { useLanguage } from "../i18n/LanguageContext";
 interface DossierReportViewProps {
   dossier: VerificationDossier;
   backLabel?: string;
+  canReview?: boolean;
+  onRequireAuth?: () => void;
   onBack: () => void;
   onSaveHumanReview: (payload: {
     dossierId: string;
@@ -70,6 +72,8 @@ interface DossierReportViewProps {
 export const DossierReportView: React.FC<DossierReportViewProps> = ({
   dossier,
   backLabel,
+  canReview = false,
+  onRequireAuth,
   onBack,
   onSaveHumanReview,
   onAppendEvidence,
@@ -422,8 +426,8 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
         {/* Main Reading & Investigation Canvas (8 cols) */}
         <div className="lg:col-span-8 space-y-12">
-          {/* Inline Human Sign-Off Form when toggled */}
-          {showSignOffForm && (
+          {/* Inline Human Sign-Off Form when toggled by verified staff */}
+          {showSignOffForm && canReview && (
             <div className="no-print">
               <EditorialSignOffPanel
                 dossier={dossier}
@@ -1061,20 +1065,31 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
               </ul>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowSignOffForm((prev) => !prev)}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A] transition-colors no-print"
-            >
-              <ClipboardCheck className="w-4 h-4" />
-              <span>
-                {showSignOffForm
-                  ? "Hide Editorial Review Form"
-                  : isCertified
-                  ? "Update Editorial Sign-Off"
-                  : "Review & Certify Dossier"}
-              </span>
-            </button>
+            {canReview ? (
+              <button
+                type="button"
+                onClick={() => setShowSignOffForm((prev) => !prev)}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A] transition-colors no-print"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span>
+                  {showSignOffForm
+                    ? "Hide Editorial Review Form"
+                    : isCertified
+                      ? "Update Editorial Sign-Off"
+                      : "Review & Certify Dossier"}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onRequireAuth?.()}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-[#1436A0] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] transition-colors no-print"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span>Editor Sign In to Certify</span>
+              </button>
+            )}
           </div>
 
           {/* URL Verification Audit Summary */}

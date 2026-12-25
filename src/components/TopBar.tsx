@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Globe, Menu, X } from "lucide-react";
+import { Check, ChevronDown, Globe, LogIn, Menu, Shield, X } from "lucide-react";
 import type { AppView } from "../types/esanad";
+import { useAuth } from "../auth/AuthContext";
 import { SUPPORTED_LANGUAGES } from "../i18n/languages";
 import { useLanguage } from "../i18n/LanguageContext";
 
@@ -8,6 +9,7 @@ interface TopBarProps {
   activeView: AppView;
   onNavigate: (view: AppView) => void;
   onStartNewVerification: () => void;
+  onOpenAuth: () => void;
 }
 
 const ESANAD_LOGO_SRC = "/assets/aistudio/SAVE_20261223_082009_986421e3.png";
@@ -16,8 +18,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onNavigate,
   onStartNewVerification,
+  onOpenAuth,
 }) => {
   const { language, languageMeta, setLanguage, t } = useLanguage();
+  const { user, profile, isEditorialStaff } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
@@ -27,6 +31,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     { id: "archive", label: t.nav.archive },
     { id: "review", label: t.nav.review },
     { id: "methodology", label: t.nav.methodology },
+    { id: "admin", label: "Admin" },
   ];
 
   useEffect(() => {
@@ -157,6 +162,41 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
 
+          {user ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick("admin")}
+              title={user.email || "Account & Admin Console"}
+              className="hidden sm:inline-flex items-center gap-2 h-9 px-2.5 text-xs font-semibold text-[#0B1E59] bg-[#F6F8FC] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              {profile?.photoURL || user.photoURL ? (
+                <img
+                  src={profile?.photoURL || user.photoURL || ""}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <Shield className="w-3.5 h-3.5 text-[#1436A0] shrink-0" />
+              )}
+              <span className="max-w-[96px] truncate">
+                {profile?.displayName || user.displayName || user.email?.split("@")[0] || "Account"}
+              </span>
+              {isEditorialStaff && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C] shrink-0" aria-hidden="true" />
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#1436A0] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -199,7 +239,31 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             );
           })}
-          <div className="pt-2 border-t border-[#DCE3EF]">
+          <div className="pt-2 border-t border-[#DCE3EF] space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (user) {
+                  handleNavClick("admin");
+                } else {
+                  onOpenAuth();
+                }
+              }}
+              className="w-full py-2.5 px-4 text-xs font-semibold text-[#1436A0] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] transition-colors flex items-center justify-center gap-1.5"
+            >
+              {user ? (
+                <>
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{profile?.displayName || user.email || "Account & Admin"}</span>
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Sign In / Create Account</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {

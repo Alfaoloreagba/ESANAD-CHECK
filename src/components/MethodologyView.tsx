@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ArrowRight, BookOpen } from "lucide-react";
-import { EDITORIAL_IMAGES } from "../data/seedDossiers";
+import { SITE_ASSETS } from "../data/siteAssets";
 import { VERDICT_META } from "../utils/verdictMeta";
 import type { VerdictGrade } from "../types/esanad";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -52,7 +52,7 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
             <div className="relative flex-1 min-h-[260px] overflow-hidden bg-[#EDF1F8]">
               {!plateFailed ? (
                 <img
-                  src={EDITORIAL_IMAGES.methodologyPlate}
+                  src={SITE_ASSETS.methodologyPlate}
                   alt="Engraved antique brass astrolabe beside preserved archival manuscript folios on pale limestone"
                   referrerPolicy="no-referrer"
                   onError={() => setPlateFailed(true)}
