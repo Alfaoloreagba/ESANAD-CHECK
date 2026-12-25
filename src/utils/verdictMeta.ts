@@ -28,9 +28,9 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     fullLabel: "Verified (Sahih)",
     shortDescription:
       "Provenance rubric: unbroken chain to primary record with independent corroboration and no material textual defects.",
-    inkClass: "text-[#14532D]",
-    ruleClass: "border-[#14532D]",
-    softSurfaceClass: "bg-[#14532D]/[0.05]",
+    inkClass: "text-[#0F6A3C]",
+    ruleClass: "border-[#0F6A3C]",
+    softSurfaceClass: "bg-[#0F6A3C]/[0.05]",
   },
   hasan: {
     grade: "hasan",
@@ -39,9 +39,9 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     fullLabel: "Substantiated (Hasan)",
     shortDescription:
       "Provenance rubric: credible transmission lineage supporting the core claim with minor precision or archival caveats.",
-    inkClass: "text-[#1B365D]",
-    ruleClass: "border-[#1B365D]",
-    softSurfaceClass: "bg-[#1B365D]/[0.05]",
+    inkClass: "text-[#1436A0]",
+    ruleClass: "border-[#1436A0]",
+    softSurfaceClass: "bg-[#1436A0]/[0.05]",
   },
   daif: {
     grade: "daif",
@@ -50,9 +50,9 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     fullLabel: "Weak / Unverified (Da'if)",
     shortDescription:
       "Provenance rubric: incomplete, broken, or unattributed chain lacking traceable primary evidence or corroboration.",
-    inkClass: "text-[#92400E]",
-    ruleClass: "border-[#92400E]",
-    softSurfaceClass: "bg-[#92400E]/[0.06]",
+    inkClass: "text-[#B45309]",
+    ruleClass: "border-[#B45309]",
+    softSurfaceClass: "bg-[#B45309]/[0.06]",
   },
   mawdu: {
     grade: "mawdu",
@@ -61,9 +61,9 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     fullLabel: "Fabricated / False (Mawdu')",
     shortDescription:
       "Provenance rubric: directly contradicted by primary records, misattributed origin, or demonstrably false fabrication.",
-    inkClass: "text-[#991B1B]",
-    ruleClass: "border-[#991B1B]",
-    softSurfaceClass: "bg-[#991B1B]/[0.05]",
+    inkClass: "text-[#B91C1C]",
+    ruleClass: "border-[#B91C1C]",
+    softSurfaceClass: "bg-[#B91C1C]/[0.05]",
   },
   muallaq: {
     grade: "muallaq",
@@ -72,9 +72,9 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     fullLabel: "Disputed / Needs Review (Mu'allaq)",
     shortDescription:
       "Provenance rubric: authoritative sources conflict or transmission links remain incomplete, requiring human adjudication.",
-    inkClass: "text-[#44403C]",
-    ruleClass: "border-[#5E5A54]",
-    softSurfaceClass: "bg-[#44403C]/[0.06]",
+    inkClass: "text-[#334155]",
+    ruleClass: "border-[#4C5B73]",
+    softSurfaceClass: "bg-[#334155]/[0.06]",
   },
 };
 
@@ -93,36 +93,36 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     rating: "true",
     label: "True",
     shortLabel: "True",
-    inkClass: "text-[#14532D]",
-    ruleClass: "border-[#14532D]",
-    softSurfaceClass: "bg-[#14532D]/[0.05]",
+    inkClass: "text-[#0F6A3C]",
+    ruleClass: "border-[#0F6A3C]",
+    softSurfaceClass: "bg-[#0F6A3C]/[0.05]",
     description: "Primary records and independent sources confirm all material factual elements.",
   },
   mostly_true: {
     rating: "mostly_true",
     label: "Mostly True",
     shortLabel: "Mostly True",
-    inkClass: "text-[#1B365D]",
-    ruleClass: "border-[#1B365D]",
-    softSurfaceClass: "bg-[#1B365D]/[0.05]",
+    inkClass: "text-[#1436A0]",
+    ruleClass: "border-[#1436A0]",
+    softSurfaceClass: "bg-[#1436A0]/[0.05]",
     description: "Core claim is factually supported, with minor omissions or rounding nuances.",
   },
   mixed: {
     rating: "mixed",
     label: "Mixed / Partly Supported",
     shortLabel: "Mixed",
-    inkClass: "text-[#92400E]",
-    ruleClass: "border-[#92400E]",
-    softSurfaceClass: "bg-[#92400E]/[0.06]",
+    inkClass: "text-[#B45309]",
+    ruleClass: "border-[#B45309]",
+    softSurfaceClass: "bg-[#B45309]/[0.06]",
     description: "Some factual elements are verified while others are contradicted, exaggerated, or missing context.",
   },
   unverified: {
     rating: "unverified",
     label: "Unverified / Insufficient Evidence",
     shortLabel: "Unverified",
-    inkClass: "text-[#44403C]",
-    ruleClass: "border-[#5E5A54]",
-    softSurfaceClass: "bg-[#44403C]/[0.06]",
+    inkClass: "text-[#334155]",
+    ruleClass: "border-[#4C5B73]",
+    softSurfaceClass: "bg-[#334155]/[0.06]",
     description: "Available primary evidence is insufficient to prove or disprove the claim reliably.",
   },
   mostly_false: {
@@ -138,9 +138,9 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     rating: "false",
     label: "False",
     shortLabel: "False",
-    inkClass: "text-[#991B1B]",
-    ruleClass: "border-[#991B1B]",
-    softSurfaceClass: "bg-[#991B1B]/[0.05]",
+    inkClass: "text-[#B91C1C]",
+    ruleClass: "border-[#B91C1C]",
+    softSurfaceClass: "bg-[#B91C1C]/[0.05]",
     description: "Authoritative primary records directly contradict the factual claim or attribution.",
   },
 };
@@ -152,31 +152,31 @@ export const LINK_STATUS_META: Record<
   muttasil: {
     label: "Evidence-Linked",
     arabicTerm: "Muttasil",
-    inkClass: "text-[#14532D]",
+    inkClass: "text-[#0F6A3C]",
     connectorDashed: false,
   },
   munqati: {
     label: "Broken Link / Gap",
     arabicTerm: "Munqati'",
-    inkClass: "text-[#991B1B]",
+    inkClass: "text-[#B91C1C]",
     connectorDashed: true,
   },
   mudallas: {
     label: "Concealed / Distorted Attribution",
     arabicTerm: "Mudallas",
-    inkClass: "text-[#92400E]",
+    inkClass: "text-[#B45309]",
     connectorDashed: true,
   },
   unverified: {
     label: "Unverified Transmission",
     arabicTerm: "Majhul",
-    inkClass: "text-[#5E5A54]",
+    inkClass: "text-[#4C5B73]",
     connectorDashed: true,
   },
   unknown: {
     label: "Unknown / Undocumented Link",
     arabicTerm: "Unknown",
-    inkClass: "text-[#44403C]",
+    inkClass: "text-[#334155]",
     connectorDashed: true,
   },
 };
@@ -188,41 +188,41 @@ export const REVIEW_STATUS_META: Record<
   pending_review: {
     label: "AI Preliminary · Awaiting Human Review",
     isHumanCertified: false,
-    inkClass: "text-[#92400E]",
+    inkClass: "text-[#B45309]",
   },
   in_peer_review: {
     label: "AI Preliminary · In Human Peer Review",
     isHumanCertified: false,
-    inkClass: "text-[#1B365D]",
+    inkClass: "text-[#1436A0]",
   },
   certified: {
     label: "Human Certified",
     isHumanCertified: true,
-    inkClass: "text-[#14532D]",
+    inkClass: "text-[#0F6A3C]",
   },
   amended: {
     label: "Human Amended & Certified",
     isHumanCertified: true,
-    inkClass: "text-[#1B365D]",
+    inkClass: "text-[#1436A0]",
   },
 };
 
 export const URL_STATUS_META: Record<EvidenceUrlStatus, { label: string; inkClass: string }> = {
   verified_citation: {
     label: "Verified search citation",
-    inkClass: "text-[#14532D]",
+    inkClass: "text-[#0F6A3C]",
   },
   user_provided: {
     label: "User-provided reference",
-    inkClass: "text-[#1B365D]",
+    inkClass: "text-[#1436A0]",
   },
   unverified_removed: {
     label: "Unverified URL omitted",
-    inkClass: "text-[#92400E]",
+    inkClass: "text-[#B45309]",
   },
   none: {
     label: "No link retrieved",
-    inkClass: "text-[#5E5A54]",
+    inkClass: "text-[#4C5B73]",
   },
 };
 

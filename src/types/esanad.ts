@@ -158,6 +158,57 @@ export interface HumanReviewRecord {
   };
 }
 
+export type DetectedInputType =
+  | "text_claim"
+  | "article_url"
+  | "image"
+  | "video"
+  | "audio"
+  | "mixed";
+
+export type AttachmentKind = "image" | "video" | "audio";
+
+export interface SubmittedAttachmentMeta {
+  id: string;
+  name: string;
+  kind: AttachmentKind;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  frameCount?: number;
+  previewDataUrl?: string;
+}
+
+export interface UrlExtractionSummary {
+  url: string;
+  status: "extracted" | "unavailable" | "skipped";
+  title?: string;
+  publisher?: string;
+  author?: string;
+  publishedAt?: string;
+  excerpt?: string;
+  httpStatus?: number;
+  reason?: string;
+}
+
+export interface MediaAnalysisSummary {
+  imagesProcessed: number;
+  videoFramesProcessed: number;
+  audioFilesSubmitted: number;
+  audioTranscribed: boolean;
+  visualFindings?: string;
+  embeddedText?: string;
+  transcript?: string;
+  limitations: string[];
+}
+
+export interface ExtractedEvidenceSummary {
+  urlExtractions: UrlExtractionSummary[];
+  mediaAnalysis?: MediaAnalysisSummary;
+}
+
 export interface GroundedWebCitation {
   url: string;
   title?: string;
@@ -169,6 +220,10 @@ export interface VerificationDossier {
   submittedAt: string;
   claimText: string;
   submittedSourceUrl?: string;
+  submittedUrls?: string[];
+  detectedInputType?: DetectedInputType;
+  submittedAttachments?: SubmittedAttachmentMeta[];
+  extractedEvidence?: ExtractedEvidenceSummary;
   headline: string;
   category: string;
   verdictGrade: VerdictGrade;

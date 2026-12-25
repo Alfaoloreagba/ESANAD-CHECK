@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import type {
   AppView,
+  DetectedInputType,
   EvidenceCrossCheck,
+  ExtractedEvidenceSummary,
   HumanReviewRecord,
   IsnadLink,
   JournalisticRating,
   ReviewStatus,
   SourceAssessment,
+  SubmittedAttachmentMeta,
   VerdictGrade,
   VerificationDossier,
 } from "./types/esanad";
@@ -17,11 +20,15 @@ import {
   VERDICT_META,
 } from "./utils/verdictMeta";
 import { TopBar } from "./components/TopBar";
-import { ClaimIntakeView } from "./components/ClaimIntakeView";
+import {
+  ClaimIntakeView,
+  type UnifiedVerificationSubmission,
+} from "./components/ClaimIntakeView";
 import { DossierReportView } from "./components/DossierReportView";
 import { ArchiveView } from "./components/ArchiveView";
 import { HumanReviewDesk } from "./components/HumanReviewDesk";
 import { MethodologyView } from "./components/MethodologyView";
+import { useLanguage } from "./i18n/LanguageContext";
 
 const STORAGE_KEY = "esanad_check_dossiers_v1";
 
@@ -102,9 +109,17 @@ function buildDossierFromApiResponse(
   apiPayload: {
     report: Record<string, unknown>;
     groundedCitations?: Array<{ url: string; title?: string }>;
+    detectedInputType?: DetectedInputType;
+    submittedUrls?: string[];
+    extractedEvidence?: ExtractedEvidenceSummary;
     analyzedAt?: string;
   },
-  existingDossiers: VerificationDossier[]
+  existingDossiers: VerificationDossier[],
+  submissionMeta?: {
+    detectedInputType: DetectedInputType;
+    submittedUrls: string[];
+    attachments: SubmittedAttachmentMeta[];
+  }
 ): VerificationDossier {
   const report = apiPayload.report ?? {};
   const grade = normalizeVerdictGrade(report.verdictGrade);
@@ -338,12 +353,34 @@ function buildDossierFromApiResponse(
 
   const confidenceScore = clampScore(report.confidenceScore);
 
+  const effectiveClaimText =
+    claim.trim() ||
+    (apiPayload.extractedEvidence?.urlExtractions?.find((u) => u.title)?.title
+      ? `Article submitted: ${apiPayload.extractedEvidence.urlExtractions.find((u) => u.title)?.title}`
+      : sourceUrl
+      ? `URL submitted: ${sourceUrl}`
+      : submissionMeta?.attachments?.length
+      ? `Media evidence submitted: ${submissionMeta.attachments.map((a) => a.name).join(", ")}`
+      : "Submitted evidence case");
+
+  const resolvedUrls =
+    Array.isArray(apiPayload.submittedUrls) && apiPayload.submittedUrls.length > 0
+      ? apiPayload.submittedUrls
+      : submissionMeta?.submittedUrls ?? (sourceUrl ? [sourceUrl] : undefined);
+
   return {
     id: `dossier-${Date.now()}`,
     accessionNumber,
     submittedAt: nowIso,
-    claimText: claim,
-    submittedSourceUrl: sourceUrl || undefined,
+    claimText: effectiveClaimText,
+    submittedSourceUrl: sourceUrl || resolvedUrls?.[0] || undefined,
+    submittedUrls: resolvedUrls,
+    detectedInputType: apiPayload.detectedInputType ?? submissionMeta?.detectedInputType,
+    submittedAttachments:
+      submissionMeta?.attachments && submissionMeta.attachments.length > 0
+        ? submissionMeta.attachments
+        : undefined,
+    extractedEvidence: apiPayload.extractedEvidence,
     headline:
       typeof report.headline === "string" && report.headline.trim()
         ? report.headline.trim()
@@ -475,6 +512,7 @@ function buildDossierFromApiResponse(
 }
 
 export function App() {
+  const { language, t } = useLanguage();
   const [dossiers, setDossiers] = useState<VerificationDossier[]>(loadInitialDossiers);
   const [activeView, setActiveView] = useState<AppView>("verify");
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
@@ -520,20 +558,54 @@ export function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleSubmitClaim = async (payload: {
-    claim: string;
-    sourceUrl: string;
-    domain: string;
-  }) => {
+  const handleSubmitClaim = async (payload: UnifiedVerificationSubmission) => {
     setIsVerifying(true);
     setVerificationStageIndex(0);
     setErrorMessage(null);
+
+    const requestBody = {
+      claim: payload.claim,
+      sourceUrl: payload.sourceUrl,
+      sourceUrls: payload.sourceUrls,
+      domain: payload.domain,
+      language,
+      detectedInputType: payload.detectedInputType,
+      attachments: payload.attachments.map((att) => ({
+        id: att.id,
+        name: att.name,
+        kind: att.kind,
+        mimeType: att.mimeType,
+        sizeBytes: att.sizeBytes,
+        width: att.width,
+        height: att.height,
+        durationSec: att.durationSec,
+        frameDataUrls: att.frameDataUrls,
+        audioBase64: att.audioBase64,
+        audioFormat: att.audioFormat,
+        clientNote: att.clientNote,
+      })),
+    };
+
+    const lightweightAttachmentMeta: SubmittedAttachmentMeta[] = payload.attachments.map(
+      (att) => ({
+        id: att.id,
+        name: att.name,
+        kind: att.kind,
+        mimeType: att.mimeType,
+        sizeBytes: att.sizeBytes,
+        width: att.width,
+        height: att.height,
+        durationSec: att.durationSec,
+        frameCount: att.frameCount,
+        previewDataUrl: att.previewDataUrl,
+      })
+    );
 
     try {
       const response = await fetch("/api/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(requestBody),
       });
       const data = await response.json().catch(() => null);
 
@@ -541,10 +613,12 @@ export function App() {
         throw new Error(
           data?.error ||
             (response.status === 504
-              ? "The verification request timed out. Please retry or shorten the claim."
-              : response.status === 404 || response.status === 405
-                ? "The verification API endpoint was not found on this deployment. Confirm the /api serverless functions are deployed and environment variables are set."
-                : `Live verification service returned an error (HTTP ${response.status}).`)
+              ? "The verification request timed out. Please retry or shorten the submission."
+              : response.status === 413
+                ? "The uploaded media exceeds the server size limit. Please use smaller files or fewer attachments."
+                : response.status === 404 || response.status === 405
+                  ? "The verification API endpoint was not found on this deployment. Confirm the /api serverless functions are deployed and environment variables are set."
+                  : `Live verification service returned an error (HTTP ${response.status}).`)
         );
       }
       if (!data) {
@@ -555,7 +629,12 @@ export function App() {
         payload.claim,
         payload.sourceUrl,
         data,
-        dossiers
+        dossiers,
+        {
+          detectedInputType: payload.detectedInputType,
+          submittedUrls: payload.sourceUrls,
+          attachments: lightweightAttachmentMeta,
+        }
       );
 
       setDossiers((prev) => [newDossier, ...prev]);
@@ -696,7 +775,7 @@ export function App() {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#1A1918]">
+    <div className="min-h-screen flex flex-col bg-[#F6F8FC] text-[#0F172A]">
       <TopBar
         activeView={activeView}
         onNavigate={handleNavigate}
@@ -708,7 +787,7 @@ export function App() {
           <DossierReportView
             key={selectedDossier.id}
             dossier={selectedDossier}
-            backLabel={activeView === "review" ? "Back to Review Desk" : "Back to Archive"}
+            backLabel={activeView === "review" ? t.dossier.backToReview : t.dossier.backToArchive}
             onBack={() => {
               setSelectedDossierId(null);
               if (activeView === "verify") {
@@ -746,43 +825,50 @@ export function App() {
         )}
       </main>
 
-      <footer className="border-t border-[#E5DFD5] bg-[#FBF9F5] mt-16 no-print">
-        <div className="max-w-7xl mx-auto px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#5E5A54]">
-          <div className="space-y-1">
-            <p className="font-serif text-base font-semibold text-[#1A1918]">ESANAD Check</p>
-            <p>
-              Isnad-inspired source-lineage verification &amp; human-accountable editorial archive.
+      <footer className="bg-[#0B1E59] text-white/80 mt-16 no-print">
+        <div className="h-[2px] w-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#1436A0]" aria-hidden="true" />
+        <div className="max-w-7xl mx-auto px-6 py-9 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 text-xs">
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center bg-white rounded-md px-3 py-1.5 shadow-sm">
+              <img
+                src="/assets/aistudio/SAVE_20261223_082009_986421e3.png"
+                alt="ESANAD Check"
+                className="h-7 w-auto object-contain block"
+              />
+            </div>
+            <p className="text-white/70">
+              {t.footer.tagline}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-wrap items-center gap-6 font-medium">
             <button
               type="button"
               onClick={() => handleNavigate("verify")}
-              className="hover:text-[#1A1918] transition-colors"
+              className="hover:text-[#FB923C] transition-colors"
             >
-              Verify Claim
+              {t.nav.verify}
             </button>
             <button
               type="button"
               onClick={() => handleNavigate("archive")}
-              className="hover:text-[#1A1918] transition-colors"
+              className="hover:text-[#FB923C] transition-colors"
             >
-              Archive
+              {t.nav.archive}
             </button>
             <button
               type="button"
               onClick={() => handleNavigate("review")}
-              className="hover:text-[#1A1918] transition-colors"
+              className="hover:text-[#FB923C] transition-colors"
             >
-              Review Desk
+              {t.nav.review}
             </button>
             <button
               type="button"
               onClick={() => handleNavigate("methodology")}
-              className="hover:text-[#1A1918] transition-colors"
+              className="hover:text-[#FB923C] transition-colors"
             >
-              Methodology
+              {t.nav.methodology}
             </button>
           </div>
         </div>

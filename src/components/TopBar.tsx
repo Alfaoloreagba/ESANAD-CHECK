@@ -1,6 +1,8 @@
-import React, { useState } from "react";
-import { Menu, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Globe, Menu, X } from "lucide-react";
 import type { AppView } from "../types/esanad";
+import { SUPPORTED_LANGUAGES } from "../i18n/languages";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface TopBarProps {
   activeView: AppView;
@@ -8,19 +10,43 @@ interface TopBarProps {
   onStartNewVerification: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: AppView; label: string }> = [
-  { id: "verify", label: "Verify Claim" },
-  { id: "archive", label: "Archive" },
-  { id: "review", label: "Review Desk" },
-  { id: "methodology", label: "Methodology" },
-];
+const ESANAD_LOGO_SRC = "/assets/aistudio/SAVE_20261223_082009_986421e3.png";
 
 export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onNavigate,
   onStartNewVerification,
 }) => {
+  const { language, languageMeta, setLanguage, t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const navItems: Array<{ id: AppView; label: string }> = [
+    { id: "verify", label: t.nav.verify },
+    { id: "archive", label: t.nav.archive },
+    { id: "review", label: t.nav.review },
+    { id: "methodology", label: t.nav.methodology },
+  ];
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
 
   const handleNavClick = (view: AppView) => {
     onNavigate(view);
@@ -28,23 +54,32 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#FBF9F5]/95 backdrop-blur-sm border-b border-[#E5DFD5] no-print">
-      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single-line brand wordmark */}
+    <header className="sticky top-0 z-40 bg-white border-b border-[#DCE3EF] shadow-[0_4px_20px_-14px_rgba(11,30,89,0.22)] no-print">
+      <div
+        className="h-[3px] w-full bg-gradient-to-r from-[#1436A0] via-[#1B1464] to-[#EA580C]"
+        aria-hidden="true"
+      />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between gap-4 sm:gap-8">
+        {/* Zone 1: Official ESANAD logo on seamless white canvas */}
         <button
           type="button"
           onClick={() => handleNavClick("verify")}
-          className="font-serif text-2xl font-semibold tracking-tight text-[#1A1918] whitespace-nowrap shrink-0 text-left hover:text-[#1B365D] transition-colors"
+          aria-label={t.nav.homeAria}
+          className="inline-flex items-center shrink-0 focus-visible:outline-[#1436A0] rounded-sm"
         >
-          ESANAD Check
+          <img
+            src={ESANAD_LOGO_SRC}
+            alt="ESANAD Check"
+            className="h-9 sm:h-10 w-auto object-contain block select-none"
+          />
         </button>
 
-        {/* Zone 2: Clean typographic navigation links */}
+        {/* Zone 2: Clean single-line navigation links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#5E5A54]"
+          className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#4C5B73]"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (
               <button
@@ -53,8 +88,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={() => handleNavClick(item.id)}
                 className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
                   isActive
-                    ? "text-[#1A1918] font-semibold after:absolute after:left-0 after:right-0 after:-bottom-[21px] after:h-[2px] after:bg-[#1B365D]"
-                    : "hover:text-[#1A1918]"
+                    ? "text-[#1436A0] font-semibold after:absolute after:left-0 after:right-0 after:-bottom-[22px] after:h-[2.5px] after:bg-[#EA580C]"
+                    : "hover:text-[#1436A0]"
                 }`}
               >
                 {item.label}
@@ -63,24 +98,81 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Single primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Language Switcher + Primary Action in ESANAD Orange */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Desktop / Tablet Language Dropdown */}
+          <div ref={langMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setLangMenuOpen((prev) => !prev)}
+              aria-label={t.nav.selectLanguage}
+              aria-expanded={langMenuOpen}
+              aria-haspopup="listbox"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-semibold text-[#1436A0] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#1436A0]" />
+              <span className="font-mono">{languageMeta.shortCode}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#4C5B73] transition-transform ${
+                  langMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {langMenuOpen && (
+              <div
+                role="listbox"
+                aria-label={t.nav.selectLanguage}
+                className="absolute end-0 mt-2 w-44 rounded-lg bg-white border border-[#DCE3EF] shadow-[0_16px_36px_-14px_rgba(11,30,89,0.28)] py-1.5 z-50"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => {
+                  const active = lang.code === language;
+                  return (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        setLanguage(lang.code);
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-start text-xs flex items-center justify-between gap-2 transition-colors ${
+                        active
+                          ? "bg-[#EDF1F8] text-[#1436A0] font-semibold"
+                          : "text-[#0F172A] hover:bg-[#F6F8FC]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] text-[#4C5B73] w-5">
+                          {lang.shortCode}
+                        </span>
+                        <span dir={lang.dir}>{lang.nativeName}</span>
+                      </span>
+                      {active && <Check className="w-3.5 h-3.5 text-[#EA580C] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => {
               onStartNewVerification();
               setMobileMenuOpen(false);
             }}
-            className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#132846] transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] shadow-[0_6px_16px_-6px_rgba(234,88,12,0.55)] transition-colors whitespace-nowrap shrink-0"
           >
-            Submit Claim
+            {t.nav.submitClaim}
           </button>
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#1A1918] hover:bg-[#F3EFE8] rounded-md transition-colors"
+            aria-label={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#1436A0] hover:bg-[#EDF1F8] rounded-md transition-colors"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -89,34 +181,34 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Mobile navigation panel */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-[#E5DFD5] bg-[#FBF9F5] px-6 py-4 space-y-2">
-          {NAV_ITEMS.map((item) => {
+        <div className="md:hidden border-t border-[#DCE3EF] bg-white px-6 py-4 space-y-2">
+          {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`block w-full text-left py-2.5 text-sm transition-colors ${
+                className={`block w-full text-start py-2.5 text-sm transition-colors ${
                   isActive
-                    ? "font-semibold text-[#1B365D]"
-                    : "text-[#5E5A54] hover:text-[#1A1918]"
+                    ? "font-semibold text-[#1436A0]"
+                    : "text-[#4C5B73] hover:text-[#1436A0]"
                 }`}
               >
                 {item.label}
               </button>
             );
           })}
-          <div className="pt-2 border-t border-[#E5DFD5]">
+          <div className="pt-2 border-t border-[#DCE3EF]">
             <button
               type="button"
               onClick={() => {
                 onStartNewVerification();
                 setMobileMenuOpen(false);
               }}
-              className="w-full py-2.5 px-4 text-xs font-medium text-white bg-[#1B365D] rounded-md hover:bg-[#132846] transition-colors"
+              className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] transition-colors"
             >
-              Submit Claim
+              {t.nav.submitClaim}
             </button>
           </div>
         </div>

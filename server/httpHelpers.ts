@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 
-const MAX_BODY_BYTES = 64 * 1024;
+const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
+export const VERIFY_MAX_BODY_BYTES = Math.floor(4.5 * 1024 * 1024);
 
 export type NodeApiRequest = IncomingMessage & {
   body?: unknown;
@@ -42,14 +43,24 @@ export function getClientKey(req: NodeApiRequest): string {
   return req.socket?.remoteAddress || "unknown";
 }
 
+function formatLimitLabel(maxBytes: number): string {
+  if (maxBytes >= 1024 * 1024) {
+    return `${(maxBytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.round(maxBytes / 1024)} KB`;
+}
+
 export async function readJsonBody(
-  req: NodeApiRequest
+  req: NodeApiRequest,
+  maxBytes: number = DEFAULT_MAX_BODY_BYTES
 ): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const limitLabel = formatLimitLabel(maxBytes);
+
   // Vercel's Node runtime often pre-parses req.body for application/json
   if (req.body !== undefined) {
     if (typeof req.body === "string") {
-      if (Buffer.byteLength(req.body, "utf8") > MAX_BODY_BYTES) {
-        return { ok: false, status: 413, error: "Request payload exceeds the 64 KB limit." };
+      if (Buffer.byteLength(req.body, "utf8") > maxBytes) {
+        return { ok: false, status: 413, error: `Request payload exceeds the ${limitLabel} limit.` };
       }
       try {
         return { ok: true, data: req.body ? JSON.parse(req.body) : {} };
@@ -58,8 +69,8 @@ export async function readJsonBody(
       }
     }
     if (Buffer.isBuffer(req.body)) {
-      if (req.body.byteLength > MAX_BODY_BYTES) {
-        return { ok: false, status: 413, error: "Request payload exceeds the 64 KB limit." };
+      if (req.body.byteLength > maxBytes) {
+        return { ok: false, status: 413, error: `Request payload exceeds the ${limitLabel} limit.` };
       }
       try {
         const text = req.body.toString("utf8");
@@ -87,8 +98,8 @@ export async function readJsonBody(
     req.on("data", (chunk: Buffer | string) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.byteLength;
-      if (totalBytes > MAX_BODY_BYTES) {
-        finish({ ok: false, status: 413, error: "Request payload exceeds the 64 KB limit." });
+      if (totalBytes > maxBytes) {
+        finish({ ok: false, status: 413, error: `Request payload exceeds the ${limitLabel} limit.` });
         req.destroy();
         return;
       }

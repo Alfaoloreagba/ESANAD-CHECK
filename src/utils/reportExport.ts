@@ -122,6 +122,16 @@ export function buildMarkdownReport(dossier: VerificationDossier): string {
     `**Evidentiary Confidence:** ${dossier.confidenceScore}%`,
     `**Assigned Editor:** ${dossier.humanReview.assignedEditor}, ${dossier.humanReview.editorTitle}`,
     `**Category:** ${dossier.category}`,
+    ...(dossier.detectedInputType
+      ? [`**Detected Input Type:** ${dossier.detectedInputType.replace(/_/g, " ")}`]
+      : []),
+    ...(dossier.submittedAttachments && dossier.submittedAttachments.length > 0
+      ? [
+          `**Submitted Attachments:** ${dossier.submittedAttachments
+            .map((a) => `${a.name} (${a.kind})`)
+            .join(", ")}`,
+        ]
+      : []),
     ``,
     `> *Methodological Notice: ESANAD Check adapts classical Isnad terminology strictly as an analytical provenance framework for journalism. It does not issue formal Islamic Hadith authentication rulings.*`,
     ``,

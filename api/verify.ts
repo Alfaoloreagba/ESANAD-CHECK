@@ -1,11 +1,12 @@
 import type { ServerResponse } from "http";
-import { handleVerifyRequest } from "../server/engine.js";
+import { handleVerifyRequest } from "../server/engine.ts";
 import {
   getClientKey,
   readJsonBody,
   sendJson,
+  VERIFY_MAX_BODY_BYTES,
   type NodeApiRequest,
-} from "../server/httpHelpers.js";
+} from "../server/httpHelpers.ts";
 
 export default async function handler(
   req: NodeApiRequest,
@@ -16,7 +17,7 @@ export default async function handler(
     return;
   }
 
-  const parsed = await readJsonBody(req);
+  const parsed = await readJsonBody(req, VERIFY_MAX_BODY_BYTES);
   if (!parsed.ok) {
     sendJson(res, parsed.status, { error: parsed.error });
     return;

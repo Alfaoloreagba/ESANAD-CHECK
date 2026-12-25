@@ -1,21 +1,30 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-serif: "Cormorant Garamond", "Noto Sans Arabic", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "Noto Sans Arabic", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-paper: #FBF9F5;
+  /* ESANAD Brand Palette — Royal Blue & Signal Orange on Crisp Alabaster */
+  --color-paper: #F6F8FC;
   --color-sheet: #FFFFFF;
-  --color-limestone: #F3EFE8;
-  --color-hairline: #E5DFD5;
-  --color-ink: #1A1918;
-  --color-muted: #5E5A54;
-  --color-lapis: #1B365D;
-  --color-lapis-hover: #132846;
-  --color-sahih: #14532D;
-  --color-daif: #92400E;
-  --color-mawdu: #991B1B;
+  --color-limestone: #EDF1F8;
+  --color-hairline: #DCE3EF;
+  --color-ink: #0F172A;
+  --color-muted: #4C5B73;
+
+  --color-lapis: #1436A0;
+  --color-lapis-hover: #0E287A;
+  --color-royal-deep: #0B1E59;
+
+  --color-brand-orange: #EA580C;
+  --color-brand-orange-hover: #C2410C;
+  --color-brand-orange-soft: #FFF4EC;
+
+  /* Semantic Verification Tones */
+  --color-sahih: #0F6A3C;
+  --color-daif: #B45309;
+  --color-mawdu: #B91C1C;
 }
 
 @layer base {
@@ -24,6 +33,16 @@
     background-color: var(--color-paper);
     color: var(--color-ink);
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html[dir="rtl"] .font-serif {
+    font-style: normal;
+  }
+
+  ::selection {
+    background-color: #EA580C;
+    color: #FFFFFF;
   }
 
   h1, h2, h3 {
@@ -36,13 +55,25 @@
   }
 
   *:focus-visible {
-    outline: 2px solid #1B365D;
+    outline: 2px solid #1436A0;
     outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.esanad-card {
+  background-color: #FFFFFF;
+  border: 1px solid #DCE3EF;
+  box-shadow: 0 1px 2px rgba(11, 30, 89, 0.04), 0 8px 24px -16px rgba(11, 30, 89, 0.14);
+}
+
+.esanad-card-elevated {
+  background-color: #FFFFFF;
+  border: 1px solid #DCE3EF;
+  box-shadow: 0 2px 6px rgba(11, 30, 89, 0.05), 0 20px 44px -20px rgba(11, 30, 89, 0.22);
 }
 
 @media (prefers-reduced-motion: reduce) {

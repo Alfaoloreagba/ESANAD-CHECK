@@ -7,8 +7,8 @@ import {
   getHealthPayload,
   handleCrossCheckRequest,
   handleVerifyRequest,
-} from "./server/engine.js";
-import { applySecurityHeaders } from "./server/httpHelpers.js";
+} from "./server/engine.ts";
+import { applySecurityHeaders } from "./server/httpHelpers.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +38,7 @@ async function startServer() {
     next();
   });
 
+  app.use("/api/verify", express.json({ limit: "4.5mb" }));
   app.use(express.json({ limit: "64kb" }));
 
   // Return structured JSON errors for malformed or oversized JSON payloads
@@ -51,7 +52,9 @@ async function startServer() {
       return;
     }
     if (parseErr?.type === "entity.too.large") {
-      res.status(413).json({ error: "Request payload exceeds the 64 KB limit." });
+      res.status(413).json({
+        error: "Submission payload exceeds the allowed upload limit (4.5 MB for multimodal verification).",
+      });
       return;
     }
     next(err);

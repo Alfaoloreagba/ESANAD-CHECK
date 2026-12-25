@@ -1,11 +1,11 @@
 import type { ServerResponse } from "http";
-import { handleCrossCheckRequest } from "../server/engine.js";
+import { handleCrossCheckRequest } from "../server/engine.ts";
 import {
   getClientKey,
   readJsonBody,
   sendJson,
   type NodeApiRequest,
-} from "../server/httpHelpers.js";
+} from "../server/httpHelpers.ts";
 
 export default async function handler(
   req: NodeApiRequest,
