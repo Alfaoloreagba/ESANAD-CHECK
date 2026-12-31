@@ -709,8 +709,24 @@ export function App() {
     setVerificationStageIndex(0);
     setErrorMessage(null);
 
+    let effectiveClaim = payload.claim;
+    const allImageFrames = payload.attachments.flatMap((att) => att.frameDataUrls || []);
+    const strippedClaimLength = payload.claim
+      .replace(/https?:\/\/[^\s<>"')\]}]+/gi, "")
+      .trim().length;
+
+    if (strippedClaimLength < 15 && allImageFrames.length > 0) {
+      const { extractTextFromImageFrames } = await import("./utils/ocr");
+      const ocrText = await extractTextFromImageFrames(allImageFrames);
+      if (ocrText.length >= 4) {
+        effectiveClaim = payload.claim.trim()
+          ? `${payload.claim.trim()}\n\n[Extracted from image]\n${ocrText}`
+          : `[Extracted from image]\n${ocrText}`;
+      }
+    }
+
     const requestBody = {
-      claim: payload.claim,
+      claim: effectiveClaim,
       sourceUrl: payload.sourceUrl,
       sourceUrls: payload.sourceUrls,
       domain: payload.domain,
@@ -772,7 +788,7 @@ export function App() {
       }
 
       const newDossier = buildDossierFromApiResponse(
-        payload.claim,
+        effectiveClaim,
         payload.sourceUrl,
         data,
         dossiers,
