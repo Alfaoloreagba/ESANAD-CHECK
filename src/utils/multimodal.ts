@@ -3,6 +3,12 @@ import type {
   DetectedInputType,
   SubmittedAttachmentMeta,
 } from "../types/esanad";
+import {
+  AUDIO_MIME_BY_FORMAT,
+  GROQ_SUPPORTED_AUDIO_FORMATS,
+  detectAudioContainer,
+  remuxAdtsToM4a,
+} from "../../shared/audioFormat";
 
 export const MAX_ATTACHMENTS = 5;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB raw file before client resize
@@ -27,12 +33,25 @@ export const ALLOWED_AUDIO_TYPES = new Set([
   "audio/mp3",
   "audio/wav",
   "audio/x-wav",
+  "audio/wave",
   "audio/mp4",
   "audio/x-m4a",
   "audio/m4a",
   "audio/ogg",
+  "audio/opus",
+  "audio/flac",
+  "audio/x-flac",
   "audio/webm",
   "audio/aac",
+  "audio/aacp",
+  "audio/x-aac",
+  "audio/amr",
+  "audio/3gpp",
+  "audio/3gpp2",
+  "audio/x-ms-wma",
+  "audio/x-caf",
+  "audio/aiff",
+  "audio/x-aiff",
 ]);
 
 export interface PreparedAttachment extends SubmittedAttachmentMeta {
@@ -183,8 +202,9 @@ export function classifyFileKind(file: File): AttachmentKind | null {
     return "video";
   }
   if (
+    mime.startsWith("audio/") ||
     ALLOWED_AUDIO_TYPES.has(mime) ||
-    /\.(mp3|wav|m4a|ogg|aac|oga)$/.test(name)
+    /\.(mp3|wav|m4a|m4b|m4r|ogg|oga|opus|flac|aac|mpeg|mpga|amr|3gp|3gpp|wma|caf|aiff?|spx)$/.test(name)
   ) {
     return "audio";
   }
@@ -207,7 +227,7 @@ export function validateAttachmentFile(file: File): {
   if (!kind) {
     return {
       ok: false,
-      error: `"${file.name}" is not a supported file format. Upload JPG, PNG, WebP, GIF images; MP4, WebM, MOV videos; or MP3, WAV, M4A, OGG, AAC audio.`,
+      error: `"${file.name}" is not a supported file format. Upload JPG, PNG, WebP, GIF images; MP4, WebM, MOV videos; or any standard audio voice note (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AMR, 3GP, WebM, etc.).`,
     };
   }
   if (file.size <= 0) {
@@ -285,11 +305,97 @@ function deriveAudioFormat(file: File): string {
   const mime = (file.type || "").toLowerCase();
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (mime.includes("wav") || ext === "wav") return "wav";
+  if (mime.includes("flac") || ext === "flac") return "flac";
+  if (mime.includes("opus") || ext === "opus") return "opus";
   if (mime.includes("ogg") || ext === "ogg" || ext === "oga") return "ogg";
-  if (mime.includes("mp4") || mime.includes("m4a") || ext === "m4a") return "m4a";
+  if (mime.includes("mp4") || mime.includes("m4a") || ext === "m4a" || ext === "mp4" || ext === "m4b" || ext === "m4r") return "m4a";
   if (mime.includes("aac") || ext === "aac") return "aac";
   if (mime.includes("webm") || ext === "webm") return "webm";
-  return "mp3";
+  if (mime.includes("amr") || ext === "amr") return "amr";
+  if (mime.includes("3gpp") || ext === "3gp" || ext === "3gpp") return "3gp";
+  if (mime.includes("wma") || ext === "wma") return "wma";
+  if (mime.includes("caf") || ext === "caf") return "caf";
+  if (mime.includes("aiff") || ext === "aiff" || ext === "aif") return "aiff";
+  if (ext === "mpeg" || ext === "mpga") return ext;
+  if (mime.includes("mpeg") || mime.includes("mp3") || ext === "mp3") return "mp3";
+  return ext && /^[a-z0-9]{2,5}$/.test(ext) ? ext : "mp3";
+}
+
+function encodeMonoWavBytes(samples: Float32Array, sampleRate: number): Uint8Array {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    offset += 2;
+  }
+  return new Uint8Array(buffer);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Transcodes browser-decodable audio (such as Android/iOS .aac voice notes)
+ * into compact 16 kHz mono WAV so Groq Whisper accepts it without server ffmpeg.
+ */
+async function transcodeAudioToWavBase64(
+  file: File
+): Promise<{ base64: string; sizeBytes: number; durationSec?: number } | null> {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  const ctx = new AudioCtx();
+  try {
+    const arrayBuf = await file.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+    const targetRate = 16_000;
+    // Cap at 85s so 16kHz mono 16-bit WAV stays under ~2.7 MB inline upload budget
+    const maxDurationSec = Math.min(decoded.duration, 85);
+    const frameCount = Math.max(1, Math.floor(maxDurationSec * targetRate));
+    const offline = new OfflineAudioContext(1, frameCount, targetRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    const wavBytes = encodeMonoWavBytes(rendered.getChannelData(0), targetRate);
+    if (wavBytes.length > MAX_AUDIO_INLINE_BYTES) return null;
+    return {
+      base64: bytesToBase64(wavBytes),
+      sizeBytes: wavBytes.length,
+      durationSec: decoded.duration,
+    };
+  } catch {
+    return null;
+  } finally {
+    void ctx.close().catch(() => {});
+  }
 }
 
 function readAudioDuration(url: string): Promise<number | undefined> {
@@ -469,41 +575,96 @@ export async function prepareAttachment(file: File): Promise<PreparedAttachment>
     };
   }
 
-  // Audio
+  // Audio: sniff real container bytes, losslessly wrap raw ADTS .aac -> .m4a,
+  // or transcode any non-native/oversized audio via browser Web Audio API to 16 kHz mono WAV.
   const objUrl = URL.createObjectURL(file);
   const durationSec = await readAudioDuration(objUrl).finally(() =>
     URL.revokeObjectURL(objUrl)
   );
-  const format = deriveAudioFormat(file);
+  const derivedFormat = deriveAudioFormat(file);
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  const detectedContainer = detectAudioContainer(rawBytes, derivedFormat);
+
+  // 1) Raw ADTS .aac: wrap losslessly into standard .m4a (instant, zero quality loss)
+  if (detectedContainer === "aac_adts") {
+    const m4aBytes = remuxAdtsToM4a(rawBytes);
+    if (m4aBytes && m4aBytes.length <= MAX_AUDIO_INLINE_BYTES) {
+      return {
+        id,
+        name: file.name,
+        kind,
+        mimeType: "audio/mp4",
+        sizeBytes: file.size,
+        durationSec,
+        frameDataUrls: [],
+        audioBase64: bytesToBase64(m4aBytes),
+        audioFormat: "m4a",
+      };
+    }
+  }
+
+  // 2) Already a Whisper-native container within inline upload budget (use real sniffed format!)
+  if (
+    GROQ_SUPPORTED_AUDIO_FORMATS.has(detectedContainer) &&
+    rawBytes.length <= MAX_AUDIO_INLINE_BYTES
+  ) {
+    return {
+      id,
+      name: file.name,
+      kind,
+      mimeType: AUDIO_MIME_BY_FORMAT[detectedContainer] || file.type || `audio/${detectedContainer}`,
+      sizeBytes: file.size,
+      durationSec,
+      frameDataUrls: [],
+      audioBase64: bytesToBase64(rawBytes),
+      audioFormat: detectedContainer,
+    };
+  }
+
+  // 3) Exotic format (.amr, .3gp, .wma, .caf, .aiff, etc.), un-remuxed ADTS, or oversized clip:
+  //    try browser Web Audio transcoding to compact 16 kHz mono WAV.
+  const converted = await transcodeAudioToWavBase64(file);
+  if (converted) {
+    return {
+      id,
+      name: file.name,
+      kind,
+      mimeType: "audio/wav",
+      sizeBytes: file.size,
+      durationSec: durationSec ?? converted.durationSec,
+      frameDataUrls: [],
+      audioBase64: converted.base64,
+      audioFormat: "wav",
+    };
+  }
 
   if (file.size > MAX_AUDIO_INLINE_BYTES) {
     return {
       id,
       name: file.name,
       kind,
-      mimeType: file.type || `audio/${format}`,
+      mimeType: file.type || `audio/${derivedFormat}`,
       sizeBytes: file.size,
       durationSec,
       frameDataUrls: [],
-      audioFormat: format,
+      audioFormat: derivedFormat,
       clientNote: `Audio file (${formatFileSize(file.size)}) exceeds the 2.8 MB inline transcription limit. Trim or compress the clip, or paste its transcript directly.`,
     };
   }
 
-  const dataUrl = await readFileAsDataUrl(file);
-  const commaIdx = dataUrl.indexOf(",");
-  const audioBase64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : undefined;
-
+  // 4) Last resort: forward bytes to server (server also runs ADTS->M4A remux & Gemini fallback)
   return {
     id,
     name: file.name,
     kind,
-    mimeType: file.type || `audio/${format}`,
+    mimeType: file.type || `audio/${derivedFormat}`,
     sizeBytes: file.size,
     durationSec,
     frameDataUrls: [],
-    audioBase64,
-    audioFormat: format,
+    audioBase64: bytesToBase64(rawBytes),
+    audioFormat: detectedContainer !== "unknown" && detectedContainer !== "aac_adts"
+      ? detectedContainer
+      : derivedFormat,
   };
 }
 

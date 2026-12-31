@@ -630,8 +630,20 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
 
               {/* Article Extraction & Media Processing Transparency Notes */}
               {(dossier.extractedEvidence?.urlExtractions?.length ||
+                Boolean(dossier.extractedEvidence?.mediaAnalysis?.transcript) ||
                 (dossier.extractedEvidence?.mediaAnalysis?.limitations?.length ?? 0) > 0) && (
                 <div className="pt-4 border-t border-[#EDF1F8] space-y-2.5 text-xs">
+                  {dossier.extractedEvidence?.mediaAnalysis?.transcript && (
+                    <div className="p-3 rounded-lg bg-[#F6F8FC] border border-[#DCE3EF] text-[#0F172A]">
+                      <p className="font-semibold text-[#1436A0]">
+                        Voice Note Transcript
+                      </p>
+                      <p className="mt-1 text-[#0F172A]/90 leading-relaxed whitespace-pre-wrap">
+                        &ldquo;{dossier.extractedEvidence.mediaAnalysis.transcript}&rdquo;
+                      </p>
+                    </div>
+                  )}
+
                   {dossier.extractedEvidence?.urlExtractions?.map((u) => (
                     <div
                       key={u.url}

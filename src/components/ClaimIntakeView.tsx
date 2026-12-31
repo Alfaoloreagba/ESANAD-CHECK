@@ -374,7 +374,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
         ref={anyFileInputRef}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/x-m4a,audio/ogg,audio/webm,audio/aac"
+        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,audio/*,.aac,.m4a,.m4b,.m4r,.mp3,.wav,.ogg,.oga,.opus,.flac,.webm,.mpeg,.mpga,.amr,.3gp,.3gpp,.wma,.caf,.aiff,.aif,.spx"
         onChange={handleFileInputChange}
         className="sr-only"
         aria-hidden="true"
@@ -404,7 +404,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
         ref={audioFileInputRef}
         type="file"
         multiple
-        accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/x-m4a,audio/ogg,audio/webm,audio/aac"
+        accept="audio/*,.aac,.m4a,.m4b,.m4r,.mp3,.wav,.ogg,.oga,.opus,.flac,.webm,.mpeg,.mpga,.amr,.3gp,.3gpp,.wma,.caf,.aiff,.aif,.spx"
         onChange={handleFileInputChange}
         className="sr-only"
         aria-hidden="true"
