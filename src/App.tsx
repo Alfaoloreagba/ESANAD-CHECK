@@ -1339,6 +1339,18 @@ export function App() {
             >
               {secondary.footer.transparency}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleNavigate("methodology");
+                window.setTimeout(() => {
+                  document.getElementById("walkthrough")?.scrollIntoView({ behavior: "smooth" });
+                }, 120);
+              }}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              Video Tour
+            </button>
             <PWAInstallButton variant="footer" />
           </div>
         </div>

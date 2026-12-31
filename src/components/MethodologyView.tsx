@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { ArrowRight, BookOpen, Download, PlayCircle } from "lucide-react";
 import { SITE_ASSETS } from "../data/siteAssets";
 import { VERDICT_META } from "../utils/verdictMeta";
 import type { VerdictGrade } from "../types/esanad";
@@ -73,6 +73,54 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
               <span className="font-mono">PLATE II</span>
             </figcaption>
           </figure>
+        </div>
+      </section>
+
+      {/* Voiceover Video Walkthrough & Download */}
+      <section
+        id="walkthrough"
+        className="esanad-card rounded-xl p-6 sm:p-8 space-y-6 border-t-[3px] border-t-[#EA580C]"
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#EA580C] uppercase tracking-wider">
+              <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Guided Video Tour • 1:59 HD</span>
+            </p>
+            <h2 className="font-serif text-3xl font-semibold text-[#0F172A]">
+              Watch the Voiceover Walkthrough
+            </h2>
+            <p className="text-sm text-[#4C5B73] max-w-2xl">
+              A narrated step-by-step tour covering multi-format claim submission, live official-source checks, scholarship scam red flags, Isnad source chains, human editorial review, and installing ESANAD Check like an app.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a
+              href="/esanad-explainer.mp4"
+              download="ESANAD-Check-Explainer.mp4"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Download Video (MP4)</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-lg border border-[#DCE3EF] bg-[#0B1E59] aspect-video shadow-[0_14px_36px_-18px_rgba(11,30,89,0.45)]">
+          <video
+            controls
+            preload="metadata"
+            playsInline
+            poster="/esanad-explainer-poster.jpg"
+            className="w-full h-full object-contain block"
+          >
+            <source src="/esanad-explainer.mp4" type="video/mp4" />
+            Your browser does not support embedded video playback.{" "}
+            <a href="/esanad-explainer.mp4" download="ESANAD-Check-Explainer.mp4">
+              Download the explainer video (MP4)
+            </a>
+            .
+          </video>
         </div>
       </section>
 
