@@ -30,17 +30,27 @@ import type {
   VerificationDossier,
 } from "../types/esanad";
 import { useAuth } from "../auth/AuthContext";
+import { useLanguage } from "../i18n/LanguageContext";
+import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 import {
   assignStaffRole,
   deleteDossierRecord,
   fetchAdminLogs,
   fetchAllAdminsForAdmin,
   fetchAllUsersForAdmin,
+  migrateLegacyDossierLabels,
   moderateDossier,
   revokeStaffRole,
   saveSiteSettings,
+  type LegacyMigrationResult,
 } from "../lib/firestoreService";
-import { formatShortDate, formatTimestamp, REVIEW_STATUS_META, VERDICT_META } from "../utils/verdictMeta";
+import {
+  formatShortDate,
+  formatTimestamp,
+  REVIEW_STATUS_META,
+  ROLE_LABELS,
+  VERDICT_META,
+} from "../utils/verdictMeta";
 import { downloadTextFile } from "../utils/reportExport";
 import { AuthPanel } from "./AuthModal";
 
@@ -70,10 +80,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     isEditorialStaff,
     isAdmin,
     isSuperAdmin,
+    providers,
     resendVerificationEmail,
     refreshAuthUser,
+    sendPasswordReset,
+    updateDisplayName,
     logout,
   } = useAuth();
+  const { language } = useLanguage();
+  const adminTabLabels = SECONDARY_LABELS[language].adminTabs;
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [searchTerm, setSearchTerm] = useState("");
@@ -87,6 +102,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [accountNameDraft, setAccountNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
+  const [migrationResult, setMigrationResult] = useState<LegacyMigrationResult | null>(null);
+
+  useEffect(() => {
+    setAccountNameDraft(profile?.displayName || user?.displayName || "");
+  }, [profile?.displayName, user?.displayName]);
 
   // Role grant editor modal state
   const [roleTarget, setRoleTarget] = useState<AppUserProfile | null>(null);
@@ -143,7 +166,6 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       hasan: 0,
       daif: 0,
       mawdu: 0,
-      muallaq: 0,
     };
     const byCategory: Record<string, number> = {};
     for (const d of dossiers) {
@@ -406,7 +428,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           </h1>
         </div>
         <AuthPanel
-          title="Sign in to Admin & Review Desk"
+          title="Sign in to Admin Console"
           subtitle="Use Google or your email account. New accounts start as members until promoted by an ESANAD Super Admin."
         />
       </div>
@@ -426,29 +448,49 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           </h1>
           <p className="text-sm text-[#4C5B73] leading-relaxed">
             We require email verification before granting editorial permissions or saving reports.
-            Check the inbox for <strong className="text-[#0F172A]">{user.email}</strong>.
+            Check the inbox (and spam folder) for <strong className="text-[#0F172A]">{user.email}</strong>.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
+              disabled={verifyBusy}
               onClick={async () => {
-                await refreshAuthUser();
+                setVerifyBusy(true);
+                setFeedback(null);
+                try {
+                  const verified = await refreshAuthUser();
+                  if (!verified) {
+                    setFeedback({
+                      kind: "err",
+                      text: "Email is still unverified. Click the link in your inbox first, then retry.",
+                    });
+                  }
+                } catch {
+                  setFeedback({ kind: "err", text: "Could not refresh account status." });
+                } finally {
+                  setVerifyBusy(false);
+                }
               }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A]"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A] disabled:opacity-60"
             >
-              I&apos;ve Verified — Refresh
+              {verifyBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>I&apos;ve Verified — Refresh</span>
             </button>
             <button
               type="button"
+              disabled={verifyBusy}
               onClick={async () => {
+                setVerifyBusy(true);
                 try {
                   await resendVerificationEmail();
                   setFeedback({ kind: "ok", text: "Verification email resent." });
                 } catch {
                   setFeedback({ kind: "err", text: "Please wait a moment before resending." });
+                } finally {
+                  setVerifyBusy(false);
                 }
               }}
-              className="px-4 py-2 text-xs font-semibold text-[#0F172A] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4]"
+              className="px-4 py-2 text-xs font-semibold text-[#0F172A] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] disabled:opacity-60"
             >
               Resend Link
             </button>
@@ -470,42 +512,158 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     );
   }
 
-  // Signed-in regular member (not yet assigned editor/admin role)
+  // Signed-in verified regular member: clean My Account card
   if (!isEditorialStaff) {
+    const myDossiersCount = dossiers.filter((d) => d.submittedByUid === user.uid).length;
+    const hasPasswordProvider = providers.includes("password");
+    const hasGoogleProvider = providers.includes("google.com");
+
     return (
-      <div className="max-w-lg mx-auto px-6 py-16">
-        <div className="bg-white border border-[#DCE3EF] rounded-xl p-7 text-center space-y-4 shadow-sm">
-          <div className="w-12 h-12 rounded-full bg-[#EDF1F8] text-[#1436A0] flex items-center justify-center mx-auto">
-            <Shield className="w-6 h-6" />
+      <div className="max-w-xl mx-auto px-6 py-12 space-y-6">
+        <div className="bg-white border border-[#DCE3EF] rounded-xl p-6 sm:p-7 space-y-6 shadow-sm">
+          <div className="flex flex-wrap items-center gap-4 pb-5 border-b border-[#EDF1F8]">
+            {profile?.photoURL || user.photoURL ? (
+              <img
+                src={profile?.photoURL || user.photoURL || ""}
+                alt={profile?.displayName || "Account avatar"}
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 rounded-full object-cover border border-[#DCE3EF] shrink-0"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-full bg-[#EDF1F8] text-[#1436A0] flex items-center justify-center shrink-0">
+                <Shield className="w-6 h-6" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <h1 className="font-serif text-2xl font-semibold text-[#0B1E59] truncate">
+                {profile?.displayName || user.displayName || "ESANAD Member"}
+              </h1>
+              <p className="text-xs text-[#4C5B73] truncate">{user.email}</p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-[#EDF1F8] text-[#1436A0] uppercase">
+                  Member
+                </span>
+                <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#0F6A3C]">
+                  Email Verified
+                </span>
+                {hasGoogleProvider && (
+                  <span className="px-2 py-0.5 rounded bg-[#F6F8FC] border border-[#DCE3EF] text-[#4C5B73]">
+                    Google
+                  </span>
+                )}
+                {hasPasswordProvider && (
+                  <span className="px-2 py-0.5 rounded bg-[#F6F8FC] border border-[#DCE3EF] text-[#4C5B73]">
+                    Email/Password
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
-          <h1 className="font-serif text-2xl font-semibold text-[#0B1E59]">
-            Editorial Access Required
-          </h1>
-          <p className="text-sm text-[#4C5B73] leading-relaxed">
-            You are signed in as <strong className="text-[#0F172A]">{user.email}</strong> (role:{" "}
-            <span className="font-mono text-[#1436A0]">member</span>). You can already verify
-            claims and save your submissions to the live archive. Ask a Super Admin to assign
-            you the <strong>Editor</strong> or <strong>Admin</strong> role to open this console.
-          </p>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0F172A] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4]"
+
+          <div className="grid grid-cols-2 gap-3 text-center">
+            <div className="rounded-lg bg-[#F6F8FC] border border-[#DCE3EF] p-3.5">
+              <p className="text-[11px] text-[#4C5B73]">Your Saved Reports</p>
+              <p className="font-mono text-2xl font-semibold text-[#1436A0] tabular-nums mt-0.5">
+                {myDossiersCount}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#F6F8FC] border border-[#DCE3EF] p-3.5">
+              <p className="text-[11px] text-[#4C5B73]">Editorial Access</p>
+              <p className="text-sm font-semibold text-[#0B1E59] mt-2">
+                By Admin Invite
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!accountNameDraft.trim()) return;
+              setSavingName(true);
+              setFeedback(null);
+              try {
+                await updateDisplayName(accountNameDraft);
+                setFeedback({ kind: "ok", text: "Display name updated." });
+              } catch (err) {
+                setFeedback({
+                  kind: "err",
+                  text: err instanceof Error ? err.message : "Could not update display name.",
+                });
+              } finally {
+                setSavingName(false);
+              }
+            }}
+            className="space-y-2.5 pt-2"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+            <label htmlFor="member-display-name" className="block text-xs font-semibold text-[#0F172A]">
+              Display Name
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="member-display-name"
+                type="text"
+                maxLength={120}
+                value={accountNameDraft}
+                onChange={(e) => setAccountNameDraft(e.target.value)}
+                className="flex-1 h-9 px-3 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md focus:bg-white focus:border-[#1436A0] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingName || !accountNameDraft.trim()}
+                className="px-4 h-9 text-xs font-semibold text-white bg-[#1436A0] hover:bg-[#0E287A] rounded-md disabled:opacity-50"
+              >
+                {savingName ? "Saving..." : "Save"}
+              </button>
+            </div>
+          </form>
+
+          {feedback && (
+            <p className={`text-xs ${feedback.kind === "ok" ? "text-[#0F6A3C]" : "text-[#B91C1C]"}`}>
+              {feedback.text}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#EDF1F8]">
+            {hasPasswordProvider && user.email ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await sendPasswordReset(user.email!);
+                    setFeedback({ kind: "ok", text: `Password reset email sent to ${user.email}.` });
+                  } catch {
+                    setFeedback({ kind: "err", text: "Could not send password reset email right now." });
+                  }
+                }}
+                className="text-xs font-semibold text-[#1436A0] hover:underline"
+              >
+                Send Password Reset Email
+              </button>
+            ) : (
+              <span className="text-[11px] text-[#55657E]">
+                Password managed by your Google account.
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#B91C1C] bg-[#FEF2F2] rounded-md hover:bg-[#FEE2E2]"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
   const tabs: Array<{ id: AdminTab; label: string; icon: React.ReactNode; adminOnly?: boolean }> = [
-    { id: "overview", label: "Overview", icon: <BarChart3 className="w-4 h-4" /> },
-    { id: "dossiers", label: "Dossiers & Queue", icon: <ClipboardList className="w-4 h-4" /> },
-    { id: "team", label: "Users & Roles", icon: <Users className="w-4 h-4" />, adminOnly: true },
-    { id: "settings", label: "Site Settings", icon: <Settings className="w-4 h-4" />, adminOnly: true },
-    { id: "audit", label: "Audit Log", icon: <ShieldCheck className="w-4 h-4" />, adminOnly: true },
+    { id: "overview", label: adminTabLabels.overview, icon: <BarChart3 className="w-4 h-4" /> },
+    { id: "dossiers", label: adminTabLabels.dossiers, icon: <ClipboardList className="w-4 h-4" /> },
+    { id: "team", label: adminTabLabels.team, icon: <Users className="w-4 h-4" />, adminOnly: true },
+    { id: "settings", label: adminTabLabels.settings, icon: <Settings className="w-4 h-4" />, adminOnly: true },
+    { id: "audit", label: adminTabLabels.audit, icon: <ShieldCheck className="w-4 h-4" />, adminOnly: true },
   ];
 
   const visibleTabs = tabs.filter((tab) => !tab.adminOnly || isAdmin);
@@ -519,7 +677,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             ESANAD Live Operations · {role.replace("_", " ").toUpperCase()}
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0B1E59]">
-            Admin &amp; Editorial Console
+            Admin Console
           </h1>
           <p className="text-sm text-[#4C5B73]">
             Signed in as <strong className="text-[#0F172A]">{profile?.displayName}</strong> (
@@ -595,9 +753,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (
         <div className="space-y-8">
-          <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
             {[
-              { label: "Total Dossiers", value: stats.total, color: "text-[#0B1E59]" },
+              { label: "Total Reports", value: stats.total, color: "text-[#0B1E59]" },
               { label: "Pending Review", value: stats.pending, color: "text-[#EA580C]" },
               { label: "Peer Review", value: stats.peer, color: "text-[#1436A0]" },
               { label: "Certified", value: stats.certified, color: "text-[#0F6A3C]" },
@@ -619,7 +777,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 Verdict Distribution
               </h2>
               <div className="space-y-3">
-                {(["sahih", "hasan", "daif", "mawdu", "muallaq"] as const).map((grade) => {
+                {(["sahih", "hasan", "daif", "mawdu"] as const).map((grade) => {
                   const count = stats.byVerdict[grade] ?? 0;
                   const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
                   return (
@@ -650,7 +808,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </h2>
               {Object.keys(stats.byCategory).length === 0 ? (
                 <p className="text-xs text-[#4C5B73]">
-                  No dossiers submitted yet. Verified claims will appear here automatically.
+                  No reports submitted yet. Verified claims will appear here automatically.
                 </p>
               ) : (
                 <div className="divide-y divide-[#EDF1F8]">
@@ -703,7 +861,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         <div className="space-y-4">
           <div className="bg-white border border-[#DCE3EF] rounded-lg p-4 flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 text-[#76859E] absolute start-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#55657E] absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
@@ -734,11 +892,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             </select>
           </div>
 
-          <div className="bg-white border border-[#DCE3EF] rounded-lg overflow-x-auto">
-            <table className="w-full text-start border-collapse text-xs">
+          <div className="w-full bg-white border border-[#DCE3EF] rounded-lg overflow-x-auto">
+            <table className="w-full min-w-[680px] text-start border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F6F8FC] border-b border-[#DCE3EF] font-mono text-[11px] text-[#4C5B73]">
-                  <th className="py-3 px-4 text-start font-medium">Dossier</th>
+                  <th className="py-3 px-4 text-start font-medium">Report</th>
                   <th className="py-3 px-3 text-start font-medium">Verdict</th>
                   <th className="py-3 px-3 text-start font-medium">Review</th>
                   <th className="py-3 px-3 text-start font-medium">Visibility</th>
@@ -749,7 +907,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 {filteredDossiers.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-[#4C5B73]">
-                      No dossiers match your current filters.
+                      No reports match your current filters.
                     </td>
                   </tr>
                 ) : (
@@ -798,7 +956,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                               disabled={busy}
                               onClick={() => void handleToggleVisibility(d)}
                               title={d.visibility === "hidden" ? "Publish to archive" : "Hide from archive"}
-                              className="p-1.5 rounded border border-[#DCE3EF] hover:bg-[#EDF1F8] text-[#1436A0]"
+                              className="p-2.5 sm:p-1.5 rounded border border-[#DCE3EF] hover:bg-[#EDF1F8] text-[#1436A0]"
                             >
                               {d.visibility === "hidden" ? (
                                 <Eye className="w-3.5 h-3.5" />
@@ -811,7 +969,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                               disabled={busy}
                               onClick={() => void handleToggleFeatured(d)}
                               title={d.featured ? "Unpin featured" : "Pin as featured"}
-                              className="p-1.5 rounded border border-[#DCE3EF] hover:bg-[#EDF1F8] text-[#EA580C]"
+                              className="p-2.5 sm:p-1.5 rounded border border-[#DCE3EF] hover:bg-[#EDF1F8] text-[#EA580C]"
                             >
                               {d.featured ? (
                                 <PinOff className="w-3.5 h-3.5" />
@@ -946,7 +1104,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <div>
                     <p className="text-sm font-semibold text-[#0F172A]">{staff.displayName}</p>
                     <p className="text-[#4C5B73]">
-                      {staff.title} · <span className="font-mono text-[#1436A0]">{staff.role}</span>
+                      {staff.title} ·{" "}
+                      <span className="font-medium text-[#1436A0]">
+                        {ROLE_LABELS[staff.role] ?? staff.role}
+                      </span>
                     </p>
                   </div>
                   {staff.uid !== user.uid && (isSuperAdmin || staff.role !== "super_admin") && (
@@ -965,7 +1126,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-[#DCE3EF] rounded-lg overflow-x-auto">
+          <div className="w-full bg-white border border-[#DCE3EF] rounded-lg overflow-x-auto">
             <div className="px-6 py-4 border-b border-[#DCE3EF]">
               <h2 className="font-serif text-xl font-semibold text-[#0B1E59]">
                 Registered Users ({usersList.length})
@@ -974,7 +1135,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 Anyone who signs up with Google or Email appears here so you can promote editors or admins.
               </p>
             </div>
-            <table className="w-full text-start border-collapse text-xs">
+            <table className="w-full min-w-[640px] text-start border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F6F8FC] border-b border-[#DCE3EF] font-mono text-[11px] text-[#4C5B73]">
                   <th className="py-3 px-6 text-start font-medium">User</th>
@@ -1148,6 +1309,75 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </form>
       )}
 
+      {activeTab === "settings" && isAdmin && (
+        <div className="bg-white border border-[#DCE3EF] rounded-lg p-6 sm:p-7 space-y-4 max-w-3xl">
+          <div className="space-y-1 pb-3 border-b border-[#DCE3EF]">
+            <h2 className="font-serif text-xl font-semibold text-[#0B1E59]">
+              Legacy Record Cleanup
+            </h2>
+            <p className="text-xs text-[#4C5B73] leading-relaxed">
+              Scans saved reports in Firestore and updates any retired{" "}
+              <span className="font-mono text-[#0F172A]">muallaq</span> grades or older rating
+              labels to the current 4-tier plain-English scale. Safe to run more than once.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={actionBusyId === "legacy-cleanup"}
+              onClick={async () => {
+                if (!user) return;
+                setActionBusyId("legacy-cleanup");
+                setFeedback(null);
+                setMigrationResult(null);
+                try {
+                  const res = await migrateLegacyDossierLabels(
+                    user.uid,
+                    profile?.displayName || user.email || "Admin"
+                  );
+                  setMigrationResult(res);
+                  if (res.updated > 0) {
+                    await onRefreshData();
+                    await loadAdminExtras();
+                  }
+                  setFeedback({
+                    kind: "ok",
+                    text:
+                      res.updated > 0
+                        ? `Updated ${res.updated} of ${res.checked} stored reports.`
+                        : `All ${res.checked} stored reports already use the current scale.`,
+                  });
+                } catch (err) {
+                  setFeedback({
+                    kind: "err",
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : "Could not complete legacy label cleanup.",
+                  });
+                } finally {
+                  setActionBusyId(null);
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A] disabled:opacity-60"
+            >
+              {actionBusyId === "legacy-cleanup" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>Clean Up Legacy Labels</span>
+            </button>
+            {migrationResult && (
+              <span className="text-xs font-mono text-[#4C5B73] tabular-nums">
+                Checked: {migrationResult.checked} · Updated: {migrationResult.updated} · Clean:{" "}
+                {migrationResult.alreadyClean}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* TAB 5: AUDIT LOG */}
       {activeTab === "audit" && isAdmin && (
         <div className="bg-white border border-[#DCE3EF] rounded-lg overflow-hidden">
@@ -1169,7 +1399,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     <span className="font-semibold text-[#0F172A]">
                       {log.action} · <span className="text-[#1436A0]">{log.actorName}</span>
                     </span>
-                    <span className="font-mono text-[11px] text-[#76859E] tabular-nums">
+                    <span className="font-mono text-[11px] text-[#55657E] tabular-nums">
                       {log.createdAt ? formatTimestamp(log.createdAt) : "Just now"}
                     </span>
                   </div>

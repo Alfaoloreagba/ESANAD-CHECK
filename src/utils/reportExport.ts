@@ -1,9 +1,11 @@
 import type { VerificationDossier } from "../types/esanad";
 import {
+  CHAIN_COMPLETENESS_LABELS,
   computeCompositeCredibility,
   deriveJournalisticVerdict,
   deriveProvenanceAssessment,
   isSafeHttpUrl,
+  LINK_STATUS_META,
   REVIEW_STATUS_META,
   URL_STATUS_META,
 } from "./verdictMeta";
@@ -40,18 +42,23 @@ export function buildMarkdownReport(dossier: VerificationDossier): string {
       : "";
 
   const chainSection = dossier.isnadChain
-    .map(
-      (link) =>
+    .map((link) => {
+      const statusMeta = LINK_STATUS_META[link.linkStatus];
+      const statusText = statusMeta.arabicTerm
+        ? `${statusMeta.label} (${statusMeta.arabicTerm})`
+        : statusMeta.label;
+      return (
         `${link.order}. **${link.transmitter}** (${link.stage} — ${link.date})\n` +
-        `   - Continuity: ${link.linkStatus} | Integrity ('Adalah): ${link.adalahRating} | Precision (Dabt): ${link.dabtRating}\n` +
+        `   - Continuity: ${statusText} | Integrity ('Adalah): ${link.adalahRating} | Accuracy (Dabt): ${link.dabtRating}\n` +
         `   - Record: ${link.summary}` +
         (link.evidenceBasis ? `\n   - Evidence basis: ${link.evidenceBasis}` : "") +
         (isSafeHttpUrl(link.citationUrl)
           ? `\n   - Reference (${URL_STATUS_META[link.urlStatus ?? "verified_citation"].label}): ${link.citationUrl}`
           : link.urlStatus === "unverified_removed"
-          ? `\n   - Reference: Unverified URL omitted`
+          ? `\n   - Reference: Unverified link removed`
           : "")
-    )
+      );
+    })
     .join("\n\n");
 
   const defectsSection =
@@ -84,21 +91,21 @@ export function buildMarkdownReport(dossier: VerificationDossier): string {
     .join("\n");
 
   const urlAuditSection = dossier.urlValidation
-    ? `\n\n## URL Citation Integrity Summary\n` +
-      `- Search-verified citation URLs: ${dossier.urlValidation.verifiedCitationUrls}\n` +
-      `- User-provided reference URLs: ${dossier.urlValidation.userProvidedUrls}\n` +
-      `- Unverified URLs omitted: ${dossier.urlValidation.unverifiedUrlsRemoved}`
+    ? `\n\n## Source Link Integrity Check\n` +
+      `- In-report verified links: ${dossier.urlValidation.verifiedCitationUrls}\n` +
+      `- User reference links: ${dossier.urlValidation.userProvidedUrls}\n` +
+      `- Unverified links removed: ${dossier.urlValidation.unverifiedUrlsRemoved}`
     : "";
 
   const reviewQuestionsSection =
     dossier.humanReviewQuestions.length > 0
-      ? `\n\n## Editor Verification Prompts\n` +
+      ? `\n\n## Open Questions for Editor\n` +
         dossier.humanReviewQuestions.map((q, idx) => `${idx + 1}. ${q}`).join("\n")
       : "";
 
   const citationsSection =
     dossier.groundedCitations.length > 0
-      ? `\n\n## Grounded Web Citations\n` +
+      ? `\n\n## Retrieved Sources\n` +
         dossier.groundedCitations
           .filter((c) => isSafeHttpUrl(c.url))
           .map((c) => `- ${c.title || c.url}: ${c.url}`)
@@ -112,18 +119,21 @@ export function buildMarkdownReport(dossier: VerificationDossier): string {
     )
     .join("\n");
 
+  const completenessText =
+    CHAIN_COMPLETENESS_LABELS[provenance.chainCompleteness] ?? provenance.chainCompleteness;
+
   return [
-    `# ESANAD Check — Verification Dossier ${dossier.accessionNumber}`,
+    `# ESANAD Check — Fact-Check Report ${dossier.accessionNumber}`,
     ``,
     `**Headline:** ${dossier.headline}`,
     `**Editorial Status:** ${review.label}`,
-    `**Modern Journalistic Fact-Check Verdict:** ${journalistic.label}`,
-    `**Isnad-Inspired Provenance Grade:** ${provenance.label} (Chain completeness: ${provenance.chainCompleteness})`,
-    `**Evidentiary Confidence:** ${dossier.confidenceScore}%`,
+    `**Fact-Check Verdict:** ${journalistic.label}`,
+    `**Source-Chain Grade (Isnad):** ${provenance.label} (Chain: ${completenessText})`,
+    `**Confidence:** ${dossier.confidenceScore}%`,
     `**Assigned Editor:** ${dossier.humanReview.assignedEditor}, ${dossier.humanReview.editorTitle}`,
     `**Category:** ${dossier.category}`,
     ...(dossier.detectedInputType
-      ? [`**Detected Input Type:** ${dossier.detectedInputType.replace(/_/g, " ")}`]
+      ? [`**Input Type:** ${dossier.detectedInputType.replace(/_/g, " ")}`]
       : []),
     ...(dossier.submittedAttachments && dossier.submittedAttachments.length > 0
       ? [
@@ -133,32 +143,32 @@ export function buildMarkdownReport(dossier: VerificationDossier): string {
         ]
       : []),
     ``,
-    `> *Methodological Notice: ESANAD Check adapts classical Isnad terminology strictly as an analytical provenance framework for journalism. It does not issue formal Islamic Hadith authentication rulings.*`,
+    `> *Method Note: Classical Hadith terms are used here strictly as a transparent guide for checking modern news sources — not as Islamic Hadith rulings.*`,
     ``,
     `## Submitted Claim`,
     `> ${dossier.claimText}`,
     ``,
-    `## Executive Summary`,
+    `## Summary`,
     dossier.executiveSummary,
     ``,
-    `## Claim-by-Claim Verification Breakdown`,
+    `## Claim-by-Claim Breakdown`,
     propositionsSection,
     ``,
-    `## Textual Substance (Matn Analysis)`,
-    `- **Core Assertion:** ${dossier.matnAnalysis.coreAssertion}`,
+    `## Textual Analysis (Matn)`,
+    `- **Core Claim:** ${dossier.matnAnalysis.coreAssertion}`,
     `- **Verified Record:** ${dossier.matnAnalysis.verifiedRecord}`,
     `- **Context:** ${dossier.matnAnalysis.contextNotes}${distortionsSection}`,
     ``,
-    `## Source-Lineage Trace (Isnad-Inspired Analytical Chain)`,
+    `## Chain of Transmission (Isnad)`,
     chainSection + defectsSection,
     ``,
     `## Source Credibility Assessment`,
     sourcesSection,
     ``,
-    `## Cross-Checked Evidence`,
+    `## Cross-Checked Evidence (Mutaba'at)`,
     evidenceSection + urlAuditSection + reviewQuestionsSection + citationsSection,
     ``,
-    `## Human Accountability & Audit Trail`,
+    `## Human Accountability & History`,
     auditSection,
   ].join("\n");
 }

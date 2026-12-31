@@ -1,4 +1,4 @@
-export type VerdictGrade = "sahih" | "hasan" | "daif" | "mawdu" | "muallaq";
+export type VerdictGrade = "sahih" | "hasan" | "daif" | "mawdu";
 export type JournalisticRating =
   | "true"
   | "mostly_true"
@@ -100,14 +100,39 @@ export function parseSafeExternalUrl(raw: unknown): string | null {
   return parsed.toString();
 }
 
+const TRACKING_QUERY_PARAMS = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "fbclid",
+  "gclid",
+  "mc_cid",
+  "mc_eid",
+  "ref_src",
+  "ref_url",
+]);
+
 export function normalizeUrlKey(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     parsed.hash = "";
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const host = parsed.hostname
+      .toLowerCase()
+      .replace(/^www\./, "")
+      .replace(/^mobile\.twitter\.com$/, "x.com")
+      .replace(/^twitter\.com$/, "x.com");
     const path = parsed.pathname.replace(/\/+$/, "") || "";
-    const search = parsed.search;
-    return `${parsed.protocol}//${host}${path}${search}`;
+    const filteredParams = new URLSearchParams();
+    parsed.searchParams.forEach((value, key) => {
+      if (!TRACKING_QUERY_PARAMS.has(key.toLowerCase())) {
+        filteredParams.append(key, value);
+      }
+    });
+    filteredParams.sort();
+    const search = filteredParams.toString();
+    return `${host}${path}${search ? `?${search}` : ""}`;
   } catch {
     return rawUrl.trim().toLowerCase().replace(/\/+$/, "");
   }
@@ -190,7 +215,7 @@ function asEnum<T extends string>(val: unknown, allowed: readonly T[], fallback:
     : fallback;
 }
 
-const VERDICT_GRADES = ["sahih", "hasan", "daif", "mawdu", "muallaq"] as const;
+const VERDICT_GRADES = ["sahih", "hasan", "daif", "mawdu"] as const;
 const JOURNALISTIC_RATINGS = [
   "true",
   "mostly_true",
@@ -211,6 +236,12 @@ const STANCES = ["Corroborates", "Contextualizes", "Contradicts", "Originates"] 
 const EVIDENCE_KINDS = ["corroboration", "contradiction", "context"] as const;
 const SEVERITIES = ["Critical", "Material", "Minor"] as const;
 const CATEGORIES = [
+  "Admissions & Exams",
+  "Scholarships & Aid",
+  "School Policies & Fees",
+  "Accreditation & Degrees",
+  "Curriculum & Science",
+  "Campus Safety & EdTech",
   "Public Policy",
   "Science & Health",
   "Historical & Quotes",
@@ -221,17 +252,16 @@ const CATEGORIES = [
 
 const VERDICT_LABELS: Record<VerdictGrade, string> = {
   sahih: "Verified (Sahih)",
-  hasan: "Substantiated (Hasan)",
-  daif: "Weak / Unverified (Da'if)",
-  mawdu: "Fabricated / False (Mawdu')",
-  muallaq: "Disputed / Needs Review (Mu'allaq)",
+  hasan: "Supported (Hasan)",
+  daif: "Weak Provenance (Da'if)",
+  mawdu: "Fabricated (Mawdu')",
 };
 
 const JOURNALISTIC_LABELS: Record<JournalisticRating, string> = {
   true: "True",
   mostly_true: "Mostly True",
-  mixed: "Mixed / Partly Supported",
-  unverified: "Unverified / Insufficient Evidence",
+  mixed: "Mixed Evidence",
+  unverified: "Insufficient Evidence",
   mostly_false: "Mostly False",
   false: "False",
 };
@@ -245,7 +275,6 @@ function deriveJournalisticFromGrade(grade: VerdictGrade): JournalisticRating {
     case "mawdu":
       return "false";
     case "daif":
-    case "muallaq":
     default:
       return "unverified";
   }
@@ -274,7 +303,7 @@ export function validateAndNormalizeVerifyReport(
   const verdictGrade = asEnum<VerdictGrade>(
     rawProv.grade ?? raw.verdictGrade,
     VERDICT_GRADES,
-    "muallaq"
+    "daif"
   );
   const verdictLabel = VERDICT_LABELS[verdictGrade];
 
@@ -324,7 +353,7 @@ export function validateAndNormalizeVerifyReport(
         stage: asString(node.stage, "Unconfirmed Stage", MAX_STR_SHORT),
         transmitter: asString(
           node.transmitter,
-          "Unknown / Unidentified Origin",
+          "Undocumented Origin",
           MAX_STR_SHORT
         ),
         role: asString(node.role, "Unknown Role", MAX_STR_SHORT),
@@ -542,10 +571,14 @@ export function validateAndNormalizeVerifyReport(
       ? inferredCompleteness
       : requestedCompleteness;
 
+  const seenGroundedKeys = new Set<string>();
   const normalizedGroundedCitations = groundedCitations
     .map((c) => {
       const safe = parseSafeExternalUrl(c.url);
       if (!safe) return null;
+      const key = normalizeUrlKey(safe);
+      if (seenGroundedKeys.has(key)) return null;
+      seenGroundedKeys.add(key);
       return {
         url: safe,
         title: typeof c.title === "string" ? asString(c.title, safe, MAX_STR_SHORT) : undefined,
@@ -628,10 +661,14 @@ export function validateAndNormalizeCrossCheck(
       };
     });
 
+  const seenCrossCheckKeys = new Set<string>();
   const normalizedGroundedCitations = groundedCitations
     .map((c) => {
       const safe = parseSafeExternalUrl(c.url);
       if (!safe) return null;
+      const key = normalizeUrlKey(safe);
+      if (seenCrossCheckKeys.has(key)) return null;
+      seenCrossCheckKeys.add(key);
       return {
         url: safe,
         title: typeof c.title === "string" ? asString(c.title, safe, MAX_STR_SHORT) : undefined,

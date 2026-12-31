@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Globe, LogIn, Menu, Shield, X } from "lucide-react";
+import { Check, ChevronDown, Globe, LogIn, LogOut, MailCheck, Menu, Shield, UserCheck, X } from "lucide-react";
 import type { AppView } from "../types/esanad";
 import { useAuth } from "../auth/AuthContext";
 import { SUPPORTED_LANGUAGES } from "../i18n/languages";
 import { useLanguage } from "../i18n/LanguageContext";
+import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 
 interface TopBarProps {
   activeView: AppView;
@@ -21,17 +22,20 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAuth,
 }) => {
   const { language, languageMeta, setLanguage, t } = useLanguage();
-  const { user, profile, isEditorialStaff } = useAuth();
+  const topBar = SECONDARY_LABELS[language].topBar;
+  const { user, profile, role, isVerified, isEditorialStaff, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const navItems: Array<{ id: AppView; label: string }> = [
     { id: "verify", label: t.nav.verify },
     { id: "archive", label: t.nav.archive },
     { id: "review", label: t.nav.review },
     { id: "methodology", label: t.nav.methodology },
-    { id: "admin", label: "Admin" },
+    ...(isEditorialStaff ? [{ id: "admin" as AppView, label: topBar.admin }] : []),
   ];
 
   useEffect(() => {
@@ -39,10 +43,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
         setLangMenuOpen(false);
       }
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setLangMenuOpen(false);
+        setAccountMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -163,29 +171,93 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
 
           {user ? (
-            <button
-              type="button"
-              onClick={() => handleNavClick("admin")}
-              title={user.email || "Account & Admin Console"}
-              className="hidden sm:inline-flex items-center gap-2 h-9 px-2.5 text-xs font-semibold text-[#0B1E59] bg-[#F6F8FC] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
-            >
-              {profile?.photoURL || user.photoURL ? (
-                <img
-                  src={profile?.photoURL || user.photoURL || ""}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="w-5 h-5 rounded-full object-cover shrink-0"
-                />
-              ) : (
-                <Shield className="w-3.5 h-3.5 text-[#1436A0] shrink-0" />
+            <div ref={accountMenuRef} className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                title={user.email || "Account & Admin Console"}
+                className="inline-flex items-center gap-2 h-9 px-2.5 text-xs font-semibold text-[#0B1E59] bg-[#F6F8FC] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                {profile?.photoURL || user.photoURL ? (
+                  <img
+                    src={profile?.photoURL || user.photoURL || ""}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <Shield className="w-3.5 h-3.5 text-[#1436A0] shrink-0" />
+                )}
+                <span className="max-w-[96px] truncate">
+                  {profile?.displayName || user.displayName || user.email?.split("@")[0] || "Account"}
+                </span>
+                {!isVerified ? (
+                  <>
+                    <MailCheck className="w-3.5 h-3.5 text-[#B45309] shrink-0" aria-hidden="true" />
+                    <span className="sr-only">(Email not verified)</span>
+                  </>
+                ) : isEditorialStaff ? (
+                  <span className="sr-only">(Editorial staff)</span>
+                ) : null}
+                <ChevronDown className={`w-3.5 h-3.5 text-[#4C5B73] transition-transform ${accountMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+
+              {accountMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute end-0 mt-2 w-60 rounded-lg bg-white border border-[#DCE3EF] shadow-[0_16px_36px_-14px_rgba(11,30,89,0.28)] py-1.5 z-50"
+                >
+                  <div className="px-3.5 py-2.5 border-b border-[#EDF1F8] space-y-1">
+                    <p className="text-xs font-semibold text-[#0B1E59] truncate">
+                      {profile?.displayName || user.displayName || "Member"}
+                    </p>
+                    <p className="text-[11px] text-[#4C5B73] truncate">{user.email}</p>
+                    <div className="flex items-center gap-2 pt-0.5 text-[10px] font-mono">
+                      <span className="px-1.5 py-0.5 rounded bg-[#EDF1F8] text-[#1436A0] uppercase">
+                        {role.replace("_", " ")}
+                      </span>
+                      {isVerified ? (
+                        <span className="inline-flex items-center gap-0.5 text-[#0F6A3C]">
+                          <UserCheck className="w-3 h-3" />
+                          {topBar.verified}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5 text-[#B45309]">
+                          <MailCheck className="w-3 h-3" />
+                          {topBar.unverified}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      handleNavClick("admin");
+                    }}
+                    className="w-full px-3.5 py-2 text-start text-xs font-medium text-[#0F172A] hover:bg-[#F6F8FC] flex items-center gap-2"
+                  >
+                    <Shield className="w-3.5 h-3.5 text-[#1436A0]" />
+                    <span>{isEditorialStaff ? topBar.adminConsole : topBar.myAccount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void logout();
+                    }}
+                    className="w-full px-3.5 py-2 text-start text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] flex items-center gap-2"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{topBar.signOut}</span>
+                  </button>
+                </div>
               )}
-              <span className="max-w-[96px] truncate">
-                {profile?.displayName || user.displayName || user.email?.split("@")[0] || "Account"}
-              </span>
-              {isEditorialStaff && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C] shrink-0" aria-hidden="true" />
-              )}
-            </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -193,7 +265,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#1436A0] hover:bg-[#EDF1F8] border border-[#DCE3EF] rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In</span>
+              <span>{topBar.signIn}</span>
             </button>
           )}
 
@@ -212,7 +284,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#1436A0] hover:bg-[#EDF1F8] rounded-md transition-colors"
+            aria-expanded={mobileMenuOpen}
+            className="md:hidden inline-flex items-center justify-center w-11 h-11 text-[#1436A0] hover:bg-[#EDF1F8] rounded-md transition-colors"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -260,7 +333,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               ) : (
                 <>
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In / Create Account</span>
+                  <span>{topBar.signInCreate}</span>
                 </>
               )}
             </button>

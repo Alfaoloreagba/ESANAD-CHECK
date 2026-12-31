@@ -172,7 +172,7 @@
         },
         "verdictGrade": {
           "type": "string",
-          "enum": ["sahih", "hasan", "daif", "mawdu", "muallaq"]
+          "enum": ["sahih", "hasan", "daif", "mawdu"]
         },
         "verdictLabel": {
           "type": "string",

@@ -404,7 +404,7 @@ async function sampleVideoFrames(file: File): Promise<{
       height,
       clientNote:
         frames.length > 0
-          ? `Extracted ${frames.length} visual keyframe(s). Audio-track transcription from video files is not performed directly; add a transcript or separate audio clip if needed.`
+          ? `Extracted ${frames.length} visual ${frames.length === 1 ? "keyframe" : "keyframes"}. Audio-track transcription from video files is not performed directly; add a transcript or separate audio clip if needed.`
           : "No visual frames could be extracted from this video file.",
     };
   } catch (err: unknown) {

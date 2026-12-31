@@ -15,6 +15,7 @@ import { auth, googleProvider } from "../lib/firebase";
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   ensureUserProfileAndRole,
+  updateMyDisplayName,
 } from "../lib/firestoreService";
 
 interface AuthContextValue {
@@ -27,12 +28,14 @@ interface AuthContextValue {
   isEditorialStaff: boolean;
   isAdmin: boolean;
   isSuperAdmin: boolean;
+  providers: string[];
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (displayName: string, email: string, password: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
-  refreshAuthUser: () => Promise<void>;
+  refreshAuthUser: () => Promise<boolean>;
+  updateDisplayName: (nextName: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -45,7 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [role, setRole] = useState<UserRole>("member");
   const [authReady, setAuthReady] = useState(false);
 
-  const syncProfile = useCallback(async (firebaseUser: User | null) => {
+  const syncProfile = useCallback(async (firebaseUser: User | null, preferredName?: string) => {
     if (!firebaseUser) {
       setProfile(null);
       setAdminRecord(null);
@@ -53,12 +56,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     try {
-      const result = await ensureUserProfileAndRole(firebaseUser);
+      const result = await ensureUserProfileAndRole(firebaseUser, preferredName);
       setProfile(result.profile);
       setAdminRecord(result.adminRecord);
       setRole(result.role);
     } catch {
-      // Fallback safely to member if role lookup fails temporarily
       const isOwner =
         firebaseUser.emailVerified &&
         (firebaseUser.email || "").toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
@@ -66,7 +68,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile({
         uid: firebaseUser.uid,
         email: firebaseUser.email || "",
-        displayName: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "Member",
+        displayName:
+          preferredName?.trim() ||
+          firebaseUser.displayName ||
+          firebaseUser.email?.split("@")[0] ||
+          "Member",
         photoURL: firebaseUser.photoURL || undefined,
         role: isOwner ? "super_admin" : "member",
       });
@@ -83,25 +89,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [syncProfile]);
 
   const signInWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
-  }, []);
+    const cred = await signInWithPopup(auth, googleProvider);
+    setUser(cred.user);
+    await syncProfile(cred.user, cred.user.displayName || undefined);
+  }, [syncProfile]);
 
-  const signInWithEmail = useCallback(async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-  }, []);
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (cred.user.emailVerified) {
+        await cred.user.getIdToken(true).catch(() => undefined);
+      }
+      setUser(cred.user);
+      await syncProfile(cred.user, cred.user.displayName || undefined);
+    },
+    [syncProfile]
+  );
 
   const signUpWithEmail = useCallback(
     async (displayName: string, email: string, password: string) => {
+      const trimmedName = displayName.trim().slice(0, 120);
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      if (displayName.trim()) {
-        await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 120) });
+      if (trimmedName) {
+        await updateProfile(cred.user, { displayName: trimmedName });
       }
       await sendEmailVerification(cred.user).catch(() => undefined);
       await cred.user.reload().catch(() => undefined);
-      setUser(auth.currentUser);
-      if (auth.currentUser) {
-        await syncProfile(auth.currentUser);
-      }
+      const current = auth.currentUser ?? cred.user;
+      setUser(current);
+      await syncProfile(current, trimmedName || undefined);
     },
     [syncProfile]
   );
@@ -116,24 +132,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const refreshAuthUser = useCallback(async () => {
-    if (auth.currentUser) {
-      await auth.currentUser.reload();
-      await auth.currentUser.getIdToken(true);
-      setUser(auth.currentUser);
-      await syncProfile(auth.currentUser);
-    }
+  const refreshAuthUser = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    await current.reload();
+    await current.getIdToken(true);
+    const refreshed = auth.currentUser ?? current;
+    setUser(refreshed);
+    await syncProfile(refreshed, refreshed.displayName || undefined);
+    return Boolean(refreshed.emailVerified);
   }, [syncProfile]);
-
-  const logout = useCallback(async () => {
-    await signOut(auth);
-  }, []);
 
   const isVerified = Boolean(user?.emailVerified);
   const isEditorialStaff =
     isVerified && (role === "editor" || role === "admin" || role === "super_admin");
   const isAdmin = isVerified && (role === "admin" || role === "super_admin");
   const isSuperAdmin = isVerified && role === "super_admin";
+  const providers = (user?.providerData ?? []).map((p) => p.providerId).filter(Boolean);
+
+  const updateDisplayName = useCallback(
+    async (nextName: string) => {
+      const trimmed = nextName.trim().slice(0, 120);
+      if (!auth.currentUser || !trimmed) return;
+      await updateProfile(auth.currentUser, { displayName: trimmed });
+      await updateMyDisplayName(auth.currentUser.uid, trimmed, isEditorialStaff);
+      setUser(auth.currentUser);
+      setProfile((prev) => (prev ? { ...prev, displayName: trimmed } : prev));
+    },
+    [isEditorialStaff]
+  );
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -147,12 +178,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isEditorialStaff,
         isAdmin,
         isSuperAdmin,
+        providers,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
         sendPasswordReset,
         resendVerificationEmail,
         refreshAuthUser,
+        updateDisplayName,
         logout,
       }}
     >

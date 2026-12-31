@@ -4,6 +4,7 @@ import { SITE_ASSETS } from "../data/siteAssets";
 import { VERDICT_META } from "../utils/verdictMeta";
 import type { VerdictGrade } from "../types/esanad";
 import { useLanguage } from "../i18n/LanguageContext";
+import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 
 interface MethodologyViewProps {
   onStartNewVerification: () => void;
@@ -12,7 +13,7 @@ interface MethodologyViewProps {
 export const MethodologyView: React.FC<MethodologyViewProps> = ({
   onStartNewVerification,
 }) => {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [plateFailed, setPlateFailed] = useState(false);
 
   return (
@@ -105,7 +106,7 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
         </div>
       </section>
 
-      {/* 5-Tier Isnad Grading Scale */}
+      {/* 4-Tier Isnad Grading Scale */}
       <section className="space-y-6">
         <div className="pb-4 border-b border-[#DCE3EF]">
           <p className="text-xs font-mono text-[#4C5B73]">{t.methodology.scaleEyebrow}</p>
@@ -122,23 +123,59 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
                 key={grade}
                 className="p-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-baseline"
               >
-                <div className="md:col-span-4">
-                  <span className={`font-serif text-2xl font-semibold ${meta.inkClass}`}>
-                    {meta.arabicTerm}
-                  </span>
-                  <span className="mx-2 text-[#BCC7DC]" aria-hidden="true">
-                    /
-                  </span>
-                  <span className="text-sm font-semibold text-[#0F172A]">
-                    {t.verdictLabels[grade]}
-                  </span>
+                <div className="md:col-span-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  {language === "en" ? (
+                    <>
+                      <span className={`font-serif text-2xl font-semibold ${meta.inkClass}`}>
+                        {meta.arabicTerm}
+                      </span>
+                      <span className="text-[#BCC7DC]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-sm font-semibold text-[#0F172A]">
+                        {meta.englishLabel}
+                      </span>
+                    </>
+                  ) : (
+                    <span className={`font-serif text-xl font-semibold ${meta.inkClass}`}>
+                      {t.verdictLabels[grade]}
+                    </span>
+                  )}
                 </div>
                 <p className="md:col-span-8 text-sm text-[#4C5B73] leading-relaxed">
-                  {meta.shortDescription}
+                  {SECONDARY_LABELS[language].verdictDescriptions[grade]}
                 </p>
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Editorial Independence & Transparency Highlights (IFCN-aligned) */}
+      <section className="space-y-6">
+        <div className="pb-4 border-b border-[#DCE3EF]">
+          <p className="text-xs font-mono text-[#EA580C]">
+            {SECONDARY_LABELS[language].transparencyHighlights.eyebrow}
+          </p>
+          <h2 className="mt-1 font-serif text-3xl font-semibold text-[#0F172A]">
+            {SECONDARY_LABELS[language].transparencyHighlights.heading}
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {SECONDARY_LABELS[language].transparencyHighlights.items.map((item) => (
+            <article
+              key={item.title}
+              className="bg-white border border-[#DCE3EF] border-t-2 border-t-[#1436A0] rounded-lg p-6 space-y-2.5"
+            >
+              <h3 className="font-serif text-xl font-semibold text-[#0B1E59]">
+                {item.title}
+              </h3>
+              <p className="text-sm text-[#4C5B73] leading-relaxed">
+                {item.body}
+              </p>
+            </article>
+          ))}
         </div>
       </section>
 

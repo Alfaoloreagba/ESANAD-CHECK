@@ -44,19 +44,15 @@ import { HumanReviewDesk } from "./components/HumanReviewDesk";
 import { MethodologyView } from "./components/MethodologyView";
 import { AdminConsoleView } from "./components/AdminConsoleView";
 import { AuthModal } from "./components/AuthModal";
+import { PolicyPageView } from "./components/PolicyPageView";
 import { useLanguage } from "./i18n/LanguageContext";
+import { SECONDARY_LABELS } from "./i18n/secondaryLabels";
 
 function normalizeVerdictGrade(raw: unknown): VerdictGrade {
-  if (
-    raw === "sahih" ||
-    raw === "hasan" ||
-    raw === "daif" ||
-    raw === "mawdu" ||
-    raw === "muallaq"
-  ) {
+  if (raw === "sahih" || raw === "hasan" || raw === "daif" || raw === "mawdu") {
     return raw;
   }
-  return "muallaq";
+  return "daif";
 }
 
 function buildDossierFromApiResponse(
@@ -123,7 +119,7 @@ function buildDossierFromApiResponse(
       transmitter:
         typeof obj.transmitter === "string"
           ? obj.transmitter
-          : "Unknown / Undocumented Origin",
+          : "Undocumented Origin",
       role: typeof obj.role === "string" ? obj.role : "Unknown",
       date: typeof obj.date === "string" ? obj.date : "Unknown",
       locationOrMedium:
@@ -261,6 +257,10 @@ function buildDossierFromApiResponse(
     typeof report.urlValidation === "object" && report.urlValidation !== null
       ? (report.urlValidation as Record<string, unknown>)
       : null;
+  const rawEducationContext =
+    typeof report.educationContext === "object" && report.educationContext !== null
+      ? (report.educationContext as Record<string, unknown>)
+      : null;
   const rawBreakdown = Array.isArray(report.claimBreakdown)
     ? report.claimBreakdown
     : undefined;
@@ -340,11 +340,11 @@ function buildDossierFromApiResponse(
     headline:
       typeof report.headline === "string" && report.headline.trim()
         ? report.headline.trim()
-        : "Preliminary Verification Dossier",
+        : "Preliminary Fact-Check Report",
     category:
       typeof report.category === "string" && report.category.trim()
         ? report.category.trim()
-        : "Public Policy",
+        : "Admissions & Exams",
     verdictGrade: grade,
     verdictLabel: verdictMeta.fullLabel,
     confidenceScore,
@@ -362,7 +362,7 @@ function buildDossierFromApiResponse(
           label:
             typeof rawJournalistic.label === "string"
               ? rawJournalistic.label
-              : "Unverified / Insufficient Evidence",
+              : "Insufficient Evidence",
           rationale:
             typeof rawJournalistic.rationale === "string"
               ? rawJournalistic.rationale
@@ -408,6 +408,32 @@ function buildDossierFromApiResponse(
                 (u): u is string => typeof u === "string"
               )
             : [],
+        }
+      : undefined,
+    educationContext: rawEducationContext
+      ? {
+          academicSession:
+            typeof rawEducationContext.academicSession === "string"
+              ? rawEducationContext.academicSession
+              : undefined,
+          officialPortalUrl:
+            typeof rawEducationContext.officialPortalUrl === "string"
+              ? rawEducationContext.officialPortalUrl
+              : undefined,
+          scamRiskLevel:
+            rawEducationContext.scamRiskLevel === "high" ||
+            rawEducationContext.scamRiskLevel === "moderate" ||
+            rawEducationContext.scamRiskLevel === "low" ||
+            rawEducationContext.scamRiskLevel === "none"
+              ? rawEducationContext.scamRiskLevel
+              : "none",
+          redFlags: Array.isArray(rawEducationContext.redFlags)
+            ? rawEducationContext.redFlags.filter((f): f is string => typeof f === "string")
+            : [],
+          studentSafetyAdvice:
+            typeof rawEducationContext.studentSafetyAdvice === "string"
+              ? rawEducationContext.studentSafetyAdvice
+              : undefined,
         }
       : undefined,
     executiveSummary:
@@ -458,23 +484,82 @@ function buildDossierFromApiResponse(
         timestamp: nowIso,
         actor: "ESANAD Verification Engine",
         actorRole: "AI-Generated Preliminary Assessment",
-        action: "Initial Claim Decomposition & Provenance Trace",
-        rationale: `Evaluated ${claimBreakdown?.length ?? 1} proposition(s), ${isnadChain.length} documented lineage node(s), and ${sourceAssessments.length} source(s). Preliminary provenance grade: ${verdictMeta.fullLabel} (${confidenceScore}%). Pending human editorial sign-off.`,
+        action: "Initial Claim Check & Source Trace",
+        rationale: (() => {
+          const propCount = claimBreakdown?.length ?? 1;
+          return `Checked ${propCount} ${propCount === 1 ? "point" : "points"}, ${isnadChain.length} ${isnadChain.length === 1 ? "transmission link" : "transmission links"}, and ${sourceAssessments.length} ${sourceAssessments.length === 1 ? "source" : "sources"}. Preliminary grade: ${verdictMeta.fullLabel} (${confidenceScore}%). Pending human review.`;
+        })(),
         verdictAtStep: grade,
       },
     ],
   };
 }
 
+const VALID_VIEWS: readonly AppView[] = [
+  "verify",
+  "archive",
+  "review",
+  "methodology",
+  "admin",
+  "privacy",
+  "terms",
+  "corrections",
+  "transparency",
+];
+
+function readInitialRoute(): { view: AppView; dossierParam: string | null } {
+  if (typeof window === "undefined") {
+    return { view: "verify", dossierParam: null };
+  }
+  const reportMatch = window.location.pathname.match(/^\/report\/([a-zA-Z0-9_-]{3,40})\/?$/);
+  if (reportMatch?.[1]) {
+    return { view: "verify", dossierParam: reportMatch[1] };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawView = params.get("view") as AppView | null;
+  const view: AppView = rawView && VALID_VIEWS.includes(rawView) ? rawView : "verify";
+  const dossierParam = params.get("dossier")?.trim() || null;
+  return { view, dossierParam };
+}
+
+function buildRouteUrl(view: AppView, dossierKey?: string | null): string {
+  if (typeof window === "undefined") return "/";
+  const params = new URLSearchParams();
+  if (view !== "verify") {
+    params.set("view", view);
+  }
+  if (dossierKey) {
+    params.set("dossier", dossierKey);
+  }
+  const qs = params.toString();
+  const basePath = window.location.pathname.startsWith("/report/") ? "/" : window.location.pathname;
+  return `${basePath}${qs ? `?${qs}` : ""}${window.location.hash}`;
+}
+
 export function App() {
   const { language, t } = useLanguage();
-  const { user, profile, authReady, isVerified, isEditorialStaff } = useAuth();
+  const secondary = SECONDARY_LABELS[language];
+  const {
+    user,
+    profile,
+    authReady,
+    isVerified,
+    isEditorialStaff,
+    resendVerificationEmail,
+    refreshAuthUser,
+  } = useAuth();
+  const initialRoute = React.useMemo(() => readInitialRoute(), []);
+  const [verifyActionBusy, setVerifyActionBusy] = useState(false);
   const [dossiers, setDossiers] = useState<VerificationDossier[]>([]);
   const [editors, setEditors] = useState<PublicEditorProfile[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [dataLoading, setDataLoading] = useState(true);
-  const [activeView, setActiveView] = useState<AppView>("verify");
+  const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
+  const [pendingDossierParam, setPendingDossierParam] = useState<string | null>(
+    initialRoute.dossierParam
+  );
+  const [dossierOriginView, setDossierOriginView] = useState<AppView>(initialRoute.view);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationStageIndex, setVerificationStageIndex] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -543,21 +628,79 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [isVerifying]);
 
+  // Resolve deep-linked ?dossier=... parameter once live dossiers load
+  useEffect(() => {
+    if (!pendingDossierParam || dataLoading) return;
+    const match = dossiers.find(
+      (d) => d.id === pendingDossierParam || d.accessionNumber === pendingDossierParam
+    );
+    if (match) {
+      setSelectedDossierId(match.id);
+    } else if (dossiers.length > 0) {
+      setSyncNotice({
+        kind: "warn",
+        message: `Report "${pendingDossierParam}" was not found or is not publicly visible.`,
+      });
+    }
+    setPendingDossierParam(null);
+  }, [pendingDossierParam, dataLoading, dossiers]);
+
+  // Keep React state synced with browser Back / Forward buttons
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = readInitialRoute();
+      setActiveView(next.view);
+      setDossierOriginView(next.view);
+      if (next.dossierParam) {
+        const match = dossiers.find(
+          (d) => d.id === next.dossierParam || d.accessionNumber === next.dossierParam
+        );
+        if (match) {
+          setSelectedDossierId(match.id);
+          setPendingDossierParam(null);
+        } else {
+          setSelectedDossierId(null);
+          setPendingDossierParam(next.dossierParam);
+        }
+      } else {
+        setSelectedDossierId(null);
+        setPendingDossierParam(null);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [dossiers]);
+
   const handleNavigate = (view: AppView) => {
     setActiveView(view);
     setSelectedDossierId(null);
+    setPendingDossierParam(null);
+    setDossierOriginView(view);
+    window.history.pushState({ view }, "", buildRouteUrl(view));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleStartNewVerification = () => {
     setActiveView("verify");
     setSelectedDossierId(null);
+    setPendingDossierParam(null);
+    setDossierOriginView("verify");
     setErrorMessage(null);
+    window.history.pushState({ view: "verify" }, "", buildRouteUrl("verify"));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleSelectDossier = (dossierId: string) => {
+    const target = dossiers.find((d) => d.id === dossierId);
+    const key = target?.accessionNumber || dossierId;
+    setDossierOriginView(activeView);
     setSelectedDossierId(dossierId);
+    setPendingDossierParam(null);
+    window.history.pushState(
+      { view: activeView, dossier: key },
+      "",
+      buildRouteUrl(activeView, key)
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -651,7 +794,13 @@ export function App() {
       };
 
       setDossiers((prev) => [enrichedDossier, ...prev]);
+      setDossierOriginView("verify");
       setSelectedDossierId(enrichedDossier.id);
+      window.history.pushState(
+        { view: "verify", dossier: enrichedDossier.accessionNumber },
+        "",
+        buildRouteUrl("verify", enrichedDossier.accessionNumber)
+      );
       window.scrollTo({ top: 0, behavior: "smooth" });
 
       if (user && isVerified) {
@@ -661,8 +810,8 @@ export function App() {
             kind: "success",
             message:
               targetVisibility === "hidden"
-                ? "Dossier saved to the live review queue. An editor will publish it after sign-off."
-                : "Dossier saved to the live ESANAD archive.",
+                ? "Report saved to the review queue. An editor will publish it after sign-off."
+                : "Report saved to the live ESANAD archive.",
           });
         } catch {
           setSyncNotice({
@@ -676,8 +825,8 @@ export function App() {
           kind: "info",
           showSignIn: true,
           message: user
-            ? "Verify your email address to publish new dossiers to the shared archive."
-            : "Report generated below for this session. Sign in with Google or email to publish dossiers to the shared live archive.",
+            ? "Verify your email address to save new reports to the shared archive."
+            : "Report generated below for this session. Sign in with Google or email to save reports to the shared archive.",
         });
       }
     } catch (err: unknown) {
@@ -727,7 +876,7 @@ export function App() {
           ? `Amended Verdict (${newJournalisticMeta.shortLabel} / ${newMeta.arabicTerm})`
           : payload.decision === "in_peer_review"
             ? "Escalated to Secondary Peer Review"
-            : "Updated Editorial Review Notes";
+            : "Updated Editorial Note";
 
     const updatedDossier: VerificationDossier = {
       ...target,
@@ -785,7 +934,7 @@ export function App() {
     ).then(() => {
       setSyncNotice({
         kind: "success",
-        message: `Editorial sign-off recorded for ${target.accessionNumber}.`,
+        message: `Review saved for ${target.accessionNumber}.`,
       });
     }).catch(() => {
       setSyncNotice({
@@ -844,6 +993,37 @@ export function App() {
     ? dossiers.find((d) => d.id === selectedDossierId) ?? null
     : null;
 
+  // Keep browser tab title synced with the active screen or dossier
+  useEffect(() => {
+    if (selectedDossier) {
+      document.title = `${selectedDossier.accessionNumber}: ${selectedDossier.headline} — ESANAD Check`;
+      return;
+    }
+    const labels: Record<AppView, string> = {
+      verify: "Verify Claim",
+      archive: "Public Archive",
+      review: "Human Review Desk",
+      methodology: "Methodology",
+      admin: isEditorialStaff ? "Admin Console" : "My Account",
+      privacy: "Privacy Policy",
+      terms: "Terms of Use",
+      corrections: "Corrections & Contact",
+      transparency: "Transparency & Funding",
+    };
+    document.title = `${labels[activeView]} — ESANAD Check`;
+  }, [activeView, selectedDossier, isEditorialStaff]);
+
+  const dossierBackLabel =
+    dossierOriginView === "review"
+      ? t.dossier.backToReview
+      : dossierOriginView === "admin"
+        ? isEditorialStaff
+          ? "Back to Admin Console"
+          : "Back to My Account"
+        : dossierOriginView === "verify"
+          ? `Back to ${t.nav.verify}`
+          : t.dossier.backToArchive;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F8FC] text-[#0F172A]">
       {/* Live Site Announcement Banner controlled from Admin Console */}
@@ -866,6 +1046,68 @@ export function App() {
         onStartNewVerification={handleStartNewVerification}
         onOpenAuth={() => setAuthModalOpen(true)}
       />
+
+      {user && !isVerified && activeView !== "admin" && (
+        <div className="bg-[#FFFBEB] border-b border-[#F59E0B]/35 px-4 py-2 no-print">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
+            <span>
+              Please verify your email (<strong className="text-[#78350F]">{user.email}</strong>) to save reports to the shared archive.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={verifyActionBusy}
+                onClick={async () => {
+                  setVerifyActionBusy(true);
+                  try {
+                    const verified = await refreshAuthUser();
+                    setSyncNotice({
+                      kind: verified ? "success" : "info",
+                      message: verified
+                        ? "Email verified! Your account is now fully active."
+                        : "Still unverified. Click the link sent to your email inbox, then try again.",
+                    });
+                  } catch {
+                    setSyncNotice({
+                      kind: "warn",
+                      message: "Could not refresh verification status right now.",
+                    });
+                  } finally {
+                    setVerifyActionBusy(false);
+                  }
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded bg-[#D97706] text-white font-semibold hover:bg-[#B45309] disabled:opacity-60"
+              >
+                I&apos;ve Verified
+              </button>
+              <button
+                type="button"
+                disabled={verifyActionBusy}
+                onClick={async () => {
+                  setVerifyActionBusy(true);
+                  try {
+                    await resendVerificationEmail();
+                    setSyncNotice({
+                      kind: "success",
+                      message: "Verification email resent. Check your inbox and spam folder.",
+                    });
+                  } catch {
+                    setSyncNotice({
+                      kind: "warn",
+                      message: "Please wait a moment before requesting another verification email.",
+                    });
+                  } finally {
+                    setVerifyActionBusy(false);
+                  }
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded border border-[#D97706]/40 text-[#92400E] font-semibold hover:bg-[#FEF3C7] disabled:opacity-60"
+              >
+                Resend Link
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {syncNotice && (
         <div className="max-w-7xl w-full mx-auto px-6 pt-4 no-print">
@@ -904,9 +1146,9 @@ export function App() {
                 type="button"
                 onClick={() => setSyncNotice(null)}
                 aria-label="Dismiss notice"
-                className="p-0.5 hover:opacity-75"
+                className="p-1.5 rounded hover:bg-black/5 transition-colors"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -918,14 +1160,18 @@ export function App() {
           <DossierReportView
             key={selectedDossier.id}
             dossier={selectedDossier}
-            backLabel={activeView === "review" ? t.dossier.backToReview : t.dossier.backToArchive}
+            backLabel={dossierBackLabel}
             canReview={isEditorialStaff}
             onRequireAuth={() => setAuthModalOpen(true)}
             onBack={() => {
               setSelectedDossierId(null);
-              if (activeView === "verify") {
-                setActiveView("archive");
-              }
+              setActiveView(dossierOriginView);
+              window.history.pushState(
+                { view: dossierOriginView },
+                "",
+                buildRouteUrl(dossierOriginView)
+              );
+              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onSaveHumanReview={handleSaveHumanReview}
             onAppendEvidence={handleAppendEvidence}
@@ -933,6 +1179,7 @@ export function App() {
         ) : activeView === "verify" ? (
           <ClaimIntakeView
             dossiers={dossiers}
+            isLoading={dataLoading}
             siteSettings={siteSettings}
             isVerifying={isVerifying}
             verificationStageIndex={verificationStageIndex}
@@ -944,7 +1191,8 @@ export function App() {
           />
         ) : activeView === "archive" ? (
           <ArchiveView
-            dossiers={dataLoading && dossiers.length === 0 ? [] : dossiers}
+            dossiers={dossiers}
+            isLoading={dataLoading}
             onSelectDossier={handleSelectDossier}
             onStartNewVerification={handleStartNewVerification}
           />
@@ -952,6 +1200,7 @@ export function App() {
           <HumanReviewDesk
             dossiers={dossiers}
             editors={editors}
+            isLoading={dataLoading}
             onSelectDossier={handleSelectDossier}
             onSaveHumanReview={handleSaveHumanReview}
             onOpenAuth={() => setAuthModalOpen(true)}
@@ -964,6 +1213,16 @@ export function App() {
             onRefreshData={loadLiveData}
             onSelectDossier={handleSelectDossier}
             onSiteSettingsSaved={(next) => setSiteSettings(next)}
+          />
+        ) : activeView === "privacy" ||
+          activeView === "terms" ||
+          activeView === "corrections" ||
+          activeView === "transparency" ? (
+          <PolicyPageView
+            kind={activeView}
+            contactEmail={siteSettings.editorialContactEmail}
+            onBack={() => handleNavigate("verify")}
+            onNavigate={handleNavigate}
           />
         ) : (
           <MethodologyView onStartNewVerification={handleStartNewVerification} />
@@ -1022,10 +1281,42 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => handleNavigate("admin")}
+              onClick={() => (user ? handleNavigate("admin") : setAuthModalOpen(true))}
               className="hover:text-[#FB923C] transition-colors"
             >
-              Admin
+              {isEditorialStaff
+                ? secondary.footer.adminConsole
+                : user
+                  ? secondary.footer.myAccount
+                  : secondary.footer.signIn}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("privacy")}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              {secondary.footer.privacy}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("terms")}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              {secondary.footer.terms}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("corrections")}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              {secondary.footer.corrections}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("transparency")}
+              className="hover:text-[#FB923C] transition-colors"
+            >
+              {secondary.footer.transparency}
             </button>
           </div>
         </div>

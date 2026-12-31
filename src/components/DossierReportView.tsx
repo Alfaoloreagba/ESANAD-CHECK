@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -10,10 +10,12 @@ import {
   Copy,
   Download,
   ExternalLink,
+  GraduationCap,
   Info,
   Loader2,
   Printer,
   Search,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
@@ -28,6 +30,7 @@ import type {
   VerificationDossier,
 } from "../types/esanad";
 import {
+  CHAIN_COMPLETENESS_LABELS,
   computeCompositeCredibility,
   deriveJournalisticVerdict,
   deriveProvenanceAssessment,
@@ -35,8 +38,10 @@ import {
   formatTimestamp,
   isSafeHttpUrl,
   JOURNALISTIC_RATING_META,
+  pluralize,
   REVIEW_STATUS_META,
   URL_STATUS_META,
+  VERIFICATION_CHECKLIST_ITEMS,
   VERDICT_META,
 } from "../utils/verdictMeta";
 import { buildMarkdownReport, downloadTextFile } from "../utils/reportExport";
@@ -44,6 +49,8 @@ import { formatDuration, formatFileSize, INPUT_TYPE_LABELS } from "../utils/mult
 import { IsnadChainGraph } from "./IsnadChainGraph";
 import { EditorialSignOffPanel } from "./EditorialSignOffPanel";
 import { useLanguage } from "../i18n/LanguageContext";
+import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
+import { useAuth } from "../auth/AuthContext";
 
 interface DossierReportViewProps {
   dossier: VerificationDossier;
@@ -79,6 +86,8 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
   onAppendEvidence,
 }) => {
   const { language, t } = useLanguage();
+  const secondary = SECONDARY_LABELS[language];
+  const { user } = useAuth();
   const resolvedBackLabel = backLabel ?? t.dossier.backToArchive;
   const [showSignOffForm, setShowSignOffForm] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -97,16 +106,85 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
   const reviewMeta = REVIEW_STATUS_META[dossier.humanReview.status];
   const isCertified = reviewMeta.isHumanCertified;
 
+  const reportShareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/report/${encodeURIComponent(dossier.accessionNumber)}`
+      : "";
+  const shareSummaryText = `${dossier.headline} — ${journalistic.label} (${dossier.accessionNumber})${
+    reportShareUrl ? ` ${reportShareUrl}` : ""
+  }`;
+  const shareTweetText = `${dossier.headline} — ${journalistic.label} (${dossier.accessionNumber})`;
+
+  // Inject dynamic Schema.org ClaimReview JSON-LD for search engines & fact-check aggregators
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const scriptId = "esanad-claim-review-ld";
+    document.getElementById(scriptId)?.remove();
+
+    const ratingValueMap: Record<VerdictGrade, number> = {
+      sahih: 5,
+      hasan: 4,
+      daif: 2,
+      mawdu: 1,
+    };
+
+    const claimReview = {
+      "@context": "https://schema.org",
+      "@type": "ClaimReview",
+      url: reportShareUrl || undefined,
+      claimReviewed: dossier.claimText.slice(0, 500),
+      author: {
+        "@type": "Organization",
+        name: "ESANAD Check",
+        url: typeof window !== "undefined" ? window.location.origin : undefined,
+      },
+      datePublished: dossier.humanReview.reviewedAt || dossier.submittedAt,
+      reviewRating: {
+        "@type": "Rating",
+        ratingValue: ratingValueMap[dossier.verdictGrade] ?? 2,
+        bestRating: 5,
+        worstRating: 1,
+        alternateName: journalistic.label || verdict.fullLabel,
+      },
+      itemReviewed: {
+        "@type": "Claim",
+        datePublished: dossier.submittedAt,
+        ...(isSafeHttpUrl(dossier.submittedSourceUrl) && dossier.submittedSourceUrl
+          ? { appearance: dossier.submittedSourceUrl }
+          : {}),
+      },
+    };
+
+    const script = document.createElement("script");
+    script.type = "application/ld+json";
+    script.id = scriptId;
+    script.textContent = JSON.stringify(claimReview).replace(/</g, "\\u003c");
+    document.head.appendChild(script);
+
+    return () => {
+      document.getElementById(scriptId)?.remove();
+    };
+  }, [dossier, journalistic.label, reportShareUrl, verdict.fullLabel]);
+
   const runLiveCrossCheck = async (queryText: string, linkId?: string) => {
     if (!queryText.trim() || isCrossChecking) return;
+    if (!user) {
+      setCrossCheckError(secondary.report.signInToCrossCheck);
+      onRequireAuth?.();
+      return;
+    }
     setIsCrossChecking(true);
     setInvestigatingLinkId(linkId ?? null);
     setCrossCheckError(null);
 
     try {
+      const idToken = await user.getIdToken();
       const response = await fetch("/api/crosscheck", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           claim: dossier.claimText,
           focusQuery: queryText.trim(),
@@ -115,6 +193,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
+        if (response.status === 401) {
+          onRequireAuth?.();
+        }
         throw new Error(
           data?.error ||
             (response.status === 504
@@ -194,7 +275,11 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
   };
 
   const handleCopySummary = async () => {
-    const summaryText = `${dossier.accessionNumber} | Journalistic Verdict: ${journalistic.label} | Isnad Provenance: ${provenance.label} (${dossier.confidenceScore}%)\nStatus: ${reviewMeta.label}\n${dossier.headline}\n\nSummary: ${dossier.executiveSummary}`;
+    const shareUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${window.location.pathname}?dossier=${encodeURIComponent(dossier.accessionNumber)}`
+        : "";
+    const summaryText = `${dossier.accessionNumber} | Journalistic Verdict: ${journalistic.label} | Isnad Provenance: ${provenance.label} (${dossier.confidenceScore}%)\nStatus: ${reviewMeta.label}\n${dossier.headline}\n\nSummary: ${dossier.executiveSummary}${shareUrl ? `\nLink: ${shareUrl}` : ""}`;
     try {
       await navigator.clipboard.writeText(summaryText);
       setCopiedSummary(true);
@@ -338,7 +423,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                     : ""}
                   .
                   {dossier.humanReview.verdictOverridden && dossier.humanReview.originalAiVerdict
-                    ? ` (${VERDICT_META[dossier.humanReview.originalAiVerdict].arabicTerm})`
+                    ? ` Original AI assessment: ${VERDICT_META[dossier.humanReview.originalAiVerdict].fullLabel}.`
                     : ""}
                 </>
               ) : (
@@ -352,7 +437,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
         </div>
 
         {/* Separated Dual-Framework Verdict Card */}
-        <div className="grid grid-cols-1 md:grid-cols-2 border border-[#DCE3EF] bg-white divide-y md:divide-y-0 md:divide-x rtl:md:divide-x-reverse divide-[#DCE3EF]">
+        <div className="grid grid-cols-1 md:grid-cols-2 rounded-lg overflow-hidden border border-[#DCE3EF] bg-white divide-y md:divide-y-0 md:divide-x rtl:md:divide-x-reverse divide-[#DCE3EF]">
           {/* Modern Journalistic Verdict */}
           <div className={`p-6 border-t-2 ${journalisticMeta.ruleClass} space-y-2`}>
             <p className="text-[11px] font-mono text-[#4C5B73]">
@@ -378,7 +463,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 {t.dossier.provenanceAssessmentLabel}
               </p>
               <span className="text-[11px] font-mono text-[#4C5B73] tabular-nums">
-                {t.dossier.chainLabel}: {provenance.chainCompleteness} · {t.dossier.confLabel}:{" "}
+                {t.dossier.chainLabel}: {CHAIN_COMPLETENESS_LABELS[provenance.chainCompleteness] ?? provenance.chainCompleteness} · {t.dossier.confLabel}:{" "}
                 {dossier.confidenceScore}%
               </span>
             </div>
@@ -389,9 +474,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 <ShieldAlert className="w-5 h-5 shrink-0" />
               )}
               <span>
-                {language === "en"
-                  ? provenance.label
-                  : t.verdictLabels[dossier.verdictGrade] ?? provenance.label}
+                {t.verdictLabels[dossier.verdictGrade] ?? VERDICT_META[dossier.verdictGrade].fullLabel}
               </span>
             </div>
             <p className="text-xs text-[#4C5B73] leading-relaxed">
@@ -401,23 +484,57 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
         </div>
 
         {/* Executive Summary & Analytical Framework Disclaimer */}
-        <div className="bg-[#F6F8FC] border border-[#DCE3EF] p-5 space-y-3">
+        <div className="bg-[#F6F8FC] rounded-lg border border-[#DCE3EF] p-5 space-y-3">
           <div>
-            <p className="text-[11px] font-mono text-[#4C5B73] mb-1">
+            <p className="text-xs font-medium text-[#4C5B73] mb-1">
               {t.dossier.executiveSummary}
             </p>
             <p className="text-sm sm:text-[15px] text-[#0F172A] leading-relaxed max-w-prose">
               {dossier.executiveSummary}
             </p>
           </div>
-          <div className="pt-3 border-t border-[#DCE3EF] flex items-start gap-2 text-xs text-[#4C5B73]">
-            <Info className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#1436A0]" />
-            <p className="leading-relaxed">
-              <strong className="text-[#0F172A] font-medium">
-                {t.dossier.methodNoticeTitle}{" "}
-              </strong>
-              {t.dossier.methodNoticeBody}
-            </p>
+          <div className="pt-3 border-t border-[#DCE3EF] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2 text-xs text-[#4C5B73]">
+              <Info className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#1436A0]" />
+              <p className="leading-relaxed">
+                <strong className="text-[#0F172A] font-medium">
+                  {t.dossier.methodNoticeTitle}{" "}
+                </strong>
+                {t.dossier.methodNoticeBody}
+              </p>
+            </div>
+            {reportShareUrl && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4C5B73]">
+                  <Share2 className="w-3 h-3" />
+                  <span>{secondary.educationCard.shareHeading}:</span>
+                </span>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(shareSummaryText)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 text-[11px] font-medium text-[#0F6A3C] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                >
+                  {secondary.educationCard.shareWhatsApp}
+                </a>
+                <a
+                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareTweetText)}&url=${encodeURIComponent(reportShareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 text-[11px] font-medium text-[#0B1E59] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                >
+                  {secondary.educationCard.shareX}
+                </a>
+                <a
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(reportShareUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 text-[11px] font-medium text-[#1436A0] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                >
+                  {secondary.educationCard.shareFacebook}
+                </a>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -425,7 +542,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
       {/* Asymmetric 70/30 Editorial Canvas + Margin Governance Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
         {/* Main Reading & Investigation Canvas (8 cols) */}
-        <div className="lg:col-span-8 space-y-12">
+        <div className="lg:col-span-8 min-w-0 space-y-12">
           {/* Inline Human Sign-Off Form when toggled by verified staff */}
           {showSignOffForm && canReview && (
             <div className="no-print">
@@ -441,7 +558,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           )}
 
           {/* Section 01: Matn & Claim-by-Claim Verification Breakdown */}
-          <section className="space-y-5">
+          <section id="section-01" className="scroll-mt-24 space-y-5">
             <div className="pb-3 border-b border-[#DCE3EF]">
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
                 {t.dossier.section01Title}
@@ -453,10 +570,10 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 <p className="text-xs font-mono text-[#4C5B73]">
                   {t.dossier.submittedEvidence}
                   {dossier.detectedInputType
-                    ? ` · ${(
+                    ? ` · ${
                         t.intake.inputTypeLabels[dossier.detectedInputType]?.label ??
                         INPUT_TYPE_LABELS[dossier.detectedInputType].label
-                      ).toUpperCase()}`
+                      }`
                     : ""}
                 </p>
                 <blockquote className="font-serif text-xl sm:text-2xl italic text-[#0F172A] leading-relaxed">
@@ -498,7 +615,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                           <p className="font-medium text-[#0F172A] truncate">{att.name}</p>
                           <p className="text-[11px] text-[#4C5B73] tabular-nums">
                             {att.kind.charAt(0).toUpperCase() + att.kind.slice(1)}
-                            {att.frameCount ? ` · ${att.frameCount} frame(s)` : ""}
+                            {att.frameCount
+                              ? ` · ${att.frameCount} ${pluralize(att.frameCount, "frame")}`
+                              : ""}
                             {att.durationSec ? ` · ${formatDuration(att.durationSec)}` : ""}
                             {` · ${formatFileSize(att.sizeBytes)}`}
                           </p>
@@ -554,6 +673,106 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
               )}
             </div>
 
+            {/* Education Verification & Scam Safety Card */}
+            {dossier.educationContext &&
+              (dossier.educationContext.scamRiskLevel !== "none" ||
+                dossier.educationContext.redFlags.length > 0 ||
+                Boolean(dossier.educationContext.academicSession) ||
+                Boolean(dossier.educationContext.officialPortalUrl) ||
+                Boolean(dossier.educationContext.studentSafetyAdvice)) && (() => {
+                const edu = dossier.educationContext;
+                const riskTopBorder =
+                  edu.scamRiskLevel === "high"
+                    ? "border-t-[#B91C1C]"
+                    : edu.scamRiskLevel === "moderate"
+                      ? "border-t-[#B45309]"
+                      : "border-t-[#1436A0]";
+                const riskLabel =
+                  edu.scamRiskLevel === "high"
+                    ? secondary.educationCard.riskHigh
+                    : edu.scamRiskLevel === "moderate"
+                      ? secondary.educationCard.riskModerate
+                      : secondary.educationCard.riskLow;
+                const riskTextClass =
+                  edu.scamRiskLevel === "high"
+                    ? "text-[#B91C1C]"
+                    : edu.scamRiskLevel === "moderate"
+                      ? "text-[#B45309]"
+                      : "text-[#1436A0]";
+                const hasSafePortal =
+                  Boolean(edu.officialPortalUrl) && isSafeHttpUrl(edu.officialPortalUrl);
+
+                return (
+                  <div
+                    className={`bg-white rounded-lg border border-[#DCE3EF] border-t-2 ${riskTopBorder} p-5 space-y-4`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EDF1F8]">
+                      <div className="flex items-center gap-2">
+                        <GraduationCap className="w-4 h-4 text-[#1436A0] shrink-0" />
+                        <h3 className="text-xs font-mono font-medium text-[#0B1E59]">
+                          {secondary.educationCard.eyebrow}
+                        </h3>
+                      </div>
+                      <span className={`text-xs font-semibold ${riskTextClass}`}>
+                        {riskLabel}
+                      </span>
+                    </div>
+
+                    {(edu.academicSession || hasSafePortal) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                        {edu.academicSession && (
+                          <div>
+                            <p className="font-mono text-[11px] text-[#4C5B73]">
+                              {secondary.educationCard.academicSession}
+                            </p>
+                            <p className="mt-0.5 font-semibold text-[#0F172A] tabular-nums">
+                              {edu.academicSession}
+                            </p>
+                          </div>
+                        )}
+                        {hasSafePortal && edu.officialPortalUrl && (
+                          <div>
+                            <p className="font-mono text-[11px] text-[#4C5B73]">
+                              {secondary.educationCard.officialPortal}
+                            </p>
+                            <a
+                              href={edu.officialPortalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#1436A0] hover:text-[#EA580C] hover:underline"
+                            >
+                              <span>{secondary.educationCard.openPortal}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {edu.redFlags.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-[#B91C1C]">
+                          {secondary.educationCard.redFlagsTitle}
+                        </p>
+                        <ul className="space-y-1.5 text-xs text-[#0F172A] list-disc ps-5">
+                          {edu.redFlags.map((flag, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {flag}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {edu.studentSafetyAdvice && (
+                      <p className="text-xs text-[#4C5B73] bg-[#F6F8FC] border border-[#DCE3EF] rounded-md px-3.5 py-2.5 leading-relaxed">
+                        {edu.studentSafetyAdvice}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
             {/* Claim-by-Claim Decomposition */}
             {claimPropositions.length > 0 && (
               <div className="space-y-3">
@@ -565,33 +784,33 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                     Each verifiable element evaluated separately
                   </span>
                 </div>
-                <div className="bg-white border border-[#DCE3EF] divide-y divide-[#DCE3EF]">
+                <div className="bg-white rounded-lg overflow-hidden border border-[#DCE3EF] divide-y divide-[#DCE3EF]">
                   {claimPropositions.map((prop, idx) => {
                     const pMeta =
                       JOURNALISTIC_RATING_META[prop.rating] ??
                       JOURNALISTIC_RATING_META.unverified;
                     return (
                       <article key={prop.id} className="p-5 space-y-2.5">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                           <div className="flex items-start gap-2.5 min-w-0 flex-1">
                             <span className="font-mono text-xs text-[#4C5B73] tabular-nums pt-0.5 shrink-0">
                               {String(idx + 1).padStart(2, "0")}.
                             </span>
-                            <p className="text-sm font-semibold text-[#0F172A] leading-snug">
+                            <p className="text-sm font-semibold text-[#0F172A] leading-snug break-words">
                               {prop.proposition}
                             </p>
                           </div>
-                          <span className={`text-xs font-semibold whitespace-nowrap shrink-0 ${pMeta.inkClass}`}>
+                          <span className={`text-xs font-semibold ps-7 sm:ps-0 self-start sm:self-auto sm:whitespace-nowrap shrink-0 ${pMeta.inkClass}`}>
                             {prop.ratingLabel}
                           </span>
                         </div>
-                        <p className="text-sm text-[#4C5B73] leading-relaxed pl-7">
+                        <p className="text-sm text-[#4C5B73] leading-relaxed ps-7">
                           {prop.evidenceSummary}
                         </p>
                         {(prop.supportingSources.length > 0 ||
                           prop.verifiedUrls.length > 0 ||
                           prop.statusNote) && (
-                          <div className="pl-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4C5B73]">
+                          <div className="ps-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4C5B73]">
                             {prop.statusNote && (
                               <span className="font-medium text-[#0F172A]">{prop.statusNote}</span>
                             )}
@@ -626,14 +845,14 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-white border border-[#DCE3EF] p-5 space-y-2">
-                <h3 className="text-xs font-mono text-[#4C5B73]">CORE FALSIFIABLE ASSERTION</h3>
+              <div className="bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-2">
+                <h3 className="text-xs font-semibold text-[#4C5B73]">Core Claim</h3>
                 <p className="text-sm text-[#0F172A] leading-relaxed">
                   {dossier.matnAnalysis.coreAssertion}
                 </p>
               </div>
-              <div className="bg-white border border-[#DCE3EF] p-5 space-y-2">
-                <h3 className="text-xs font-mono text-[#0F6A3C]">VERIFIED PRIMARY RECORD</h3>
+              <div className="bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-2">
+                <h3 className="text-xs font-semibold text-[#0F6A3C]">Verified Primary Record</h3>
                 <p className="text-sm text-[#0F172A] leading-relaxed">
                   {dossier.matnAnalysis.verifiedRecord}
                 </p>
@@ -641,11 +860,11 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
             </div>
 
             {dossier.matnAnalysis.textualDistortions.length > 0 && (
-              <div className="bg-white border border-[#DCE3EF] p-5 space-y-2.5">
-                <h3 className="text-xs font-mono text-[#B91C1C]">
-                  TEXTUAL DISTORTIONS &amp; OMISSIONS IDENTIFIED
+              <div className="bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-2.5">
+                <h3 className="text-xs font-semibold text-[#B91C1C]">
+                  Textual Distortions &amp; Omissions Identified
                 </h3>
-                <ul className="space-y-2 text-sm text-[#0F172A] list-disc pl-5">
+                <ul className="space-y-2 text-sm text-[#0F172A] list-disc ps-5">
                   {dossier.matnAnalysis.textualDistortions.map((item, idx) => (
                     <li key={idx} className="leading-relaxed">
                       {item}
@@ -662,14 +881,14 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           </section>
 
           {/* Section 02: Interactive Chain of Transmission (Isnad Lineage) */}
-          <section className="space-y-5">
+          <section id="section-02" className="scroll-mt-24 space-y-5">
             <div className="pb-3 border-b border-[#DCE3EF]">
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
-                02. Source-Lineage Chain (Isnad-Inspired Trace)
+                {secondary.report.section02Title}
               </h2>
               <p className="text-sm text-[#4C5B73] mt-1">
-                Only evidence-supported relationships are linked. Missing or undocumented
-                intermediaries appear explicitly as unknown or broken links.
+                Only documented connections are linked. Missing sources appear clearly as
+                undocumented or broken links.
               </p>
             </div>
 
@@ -681,9 +900,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
 
             {/* Evidentiary Defects ('Ilal) */}
             {dossier.defectsIdentified.length > 0 && (
-              <div className="bg-white border border-[#DCE3EF] p-6 space-y-4">
-                <h3 className="text-xs font-mono text-[#B91C1C]">
-                  EVIDENTIARY &amp; PROVENANCE DEFECTS (&apos;ILAL) RECORDED
+              <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-4">
+                <h3 className="text-xs font-semibold text-[#B91C1C]">
+                  Evidentiary &amp; Provenance Defects (&apos;Ilal) Recorded
                 </h3>
                 <div className="divide-y divide-[#DCE3EF]">
                   {dossier.defectsIdentified.map((defect, idx) => (
@@ -697,7 +916,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                           Severity: {defect.severity}
                         </span>
                       </div>
-                      <p className="text-sm text-[#4C5B73] leading-relaxed pl-6">
+                      <p className="text-sm text-[#4C5B73] leading-relaxed ps-6">
                         {defect.explanation}
                       </p>
                     </div>
@@ -708,29 +927,28 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           </section>
 
           {/* Section 03: Transparent Source Credibility Assessment Matrix */}
-          <section className="space-y-5">
+          <section id="section-03" className="scroll-mt-24 space-y-5">
             <div className="pb-3 border-b border-[#DCE3EF] space-y-1.5">
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
-                03. Transparent Source Credibility Assessment
+                {secondary.report.section03Title}
               </h2>
               <p className="text-sm text-[#4C5B73]">
-                Composite weighting: Independence 20% · Precision 25% · Primary Access 25% ·
-                Transparency 15% · Corroboration 15%. Select any source row to inspect the
-                evidentiary rationale behind each score.
+                Weights: Independence 20% · Precision 25% · Primary Access 25% ·
+                Transparency 15% · Corroboration 15%. Click any row to see the reason behind each score.
               </p>
             </div>
 
-            <div className="bg-white border border-[#DCE3EF] overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="w-full bg-white rounded-lg border border-[#DCE3EF] overflow-x-auto">
+              <table className="w-full min-w-[680px] text-start border-collapse">
                 <thead>
                   <tr className="border-b border-[#DCE3EF] bg-[#F6F8FC] text-xs font-mono text-[#4C5B73]">
-                    <th className="py-3 px-4 font-medium">Source &amp; Classification</th>
-                    <th className="py-3 px-2.5 font-medium text-right">Indep.</th>
-                    <th className="py-3 px-2.5 font-medium text-right">Prec.</th>
-                    <th className="py-3 px-2.5 font-medium text-right">Access</th>
-                    <th className="py-3 px-2.5 font-medium text-right">Transp.</th>
-                    <th className="py-3 px-2.5 font-medium text-right">Corrob.</th>
-                    <th className="py-3 px-4 font-medium text-right">Composite</th>
+                    <th className="py-3 px-4 font-medium whitespace-nowrap">Source &amp; Classification</th>
+                    <th className="py-3 px-2.5 font-medium text-end whitespace-nowrap">Indep.</th>
+                    <th className="py-3 px-2.5 font-medium text-end whitespace-nowrap">Prec.</th>
+                    <th className="py-3 px-2.5 font-medium text-end whitespace-nowrap">Access</th>
+                    <th className="py-3 px-2.5 font-medium text-end whitespace-nowrap">Transp.</th>
+                    <th className="py-3 px-2.5 font-medium text-end whitespace-nowrap">Corrob.</th>
+                    <th className="py-3 px-4 font-medium text-end whitespace-nowrap">Composite</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DCE3EF] text-sm">
@@ -788,22 +1006,22 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                               )}
                             </button>
                           </td>
-                          <td className="py-4 px-2.5 text-right font-mono text-xs tabular-nums text-[#0F172A] align-top">
+                          <td className="py-4 px-2.5 text-end font-mono text-xs tabular-nums text-[#0F172A] align-top">
                             {src.independence}
                           </td>
-                          <td className="py-4 px-2.5 text-right font-mono text-xs tabular-nums text-[#0F172A] align-top">
+                          <td className="py-4 px-2.5 text-end font-mono text-xs tabular-nums text-[#0F172A] align-top">
                             {src.precision}
                           </td>
-                          <td className="py-4 px-2.5 text-right font-mono text-xs tabular-nums text-[#0F172A] align-top">
+                          <td className="py-4 px-2.5 text-end font-mono text-xs tabular-nums text-[#0F172A] align-top">
                             {src.primaryAccess}
                           </td>
-                          <td className="py-4 px-2.5 text-right font-mono text-xs tabular-nums text-[#0F172A] align-top">
+                          <td className="py-4 px-2.5 text-end font-mono text-xs tabular-nums text-[#0F172A] align-top">
                             {src.transparency}
                           </td>
-                          <td className="py-4 px-2.5 text-right font-mono text-xs tabular-nums text-[#0F172A] align-top">
+                          <td className="py-4 px-2.5 text-end font-mono text-xs tabular-nums text-[#0F172A] align-top">
                             {src.corroboration}
                           </td>
-                          <td className="py-4 px-4 text-right font-mono text-sm font-medium tabular-nums text-[#1436A0] align-top">
+                          <td className="py-4 px-4 text-end font-mono text-sm font-medium tabular-nums text-[#1436A0] align-top">
                             {composite}/100
                           </td>
                         </tr>
@@ -872,10 +1090,10 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           </section>
 
           {/* Section 04: Cross-Checked Evidence & Live Targeted Cross-Check */}
-          <section className="space-y-5">
+          <section id="section-04" className="scroll-mt-24 space-y-5">
             <div className="pb-3 border-b border-[#DCE3EF]">
               <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0F172A]">
-                04. Cross-Checked Evidence (Mutaba&apos;at &amp; Shawahid)
+                {secondary.report.section04Title}
               </h2>
             </div>
 
@@ -886,7 +1104,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 return (
                   <article
                     key={ev.id}
-                    className="bg-white border border-[#DCE3EF] p-5 space-y-2.5"
+                    className="bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className={`font-medium ${kindMeta.ink}`}>{kindMeta.label}</span>
@@ -938,7 +1156,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
             </div>
 
             {/* Live Reviewer Follow-Up Cross-Check Bar */}
-            <div className="bg-white border border-[#DCE3EF] p-5 space-y-3 no-print">
+            <div className="bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-3 no-print">
               <div>
                 <h3 className="text-sm font-semibold text-[#0F172A]">
                   Run Targeted Evidence Cross-Check
@@ -959,9 +1177,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                   type="text"
                   value={crossCheckQuery}
                   onChange={(e) => setCrossCheckQuery(e.target.value)}
-                  placeholder="e.g., Check if any peer-reviewed European cardiology registry published a 2025 citrus study..."
+                  placeholder="e.g., Verify whether the cited agency published an official statement on this date..."
                   aria-label="Targeted evidence cross-check question"
-                  className="flex-1 px-3.5 py-2 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md text-[#0F172A] placeholder:text-[#76859E] focus:bg-white focus:border-[#1436A0] focus:outline-none"
+                  className="flex-1 px-3.5 py-2 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md text-[#0F172A] placeholder:text-[#55657E] focus:bg-white focus:border-[#1436A0] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -987,10 +1205,40 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
 
         {/* Sticky Margin Governance Rail (4 cols) */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-6">
+          {/* Quick Section Navigation */}
+          <nav
+            aria-label="Report sections"
+            className="hidden lg:block bg-white rounded-lg border border-[#DCE3EF] p-5 space-y-2.5 no-print"
+          >
+            <p className="text-xs font-semibold text-[#4C5B73]">
+              {secondary.report.reportSections}
+            </p>
+            <ul className="space-y-1.5 text-xs">
+              {[
+                { href: "#section-01", num: "01", label: t.dossier.section01Title.replace(/^01\.\s*/, "") },
+                { href: "#section-02", num: "02", label: secondary.report.jump02 },
+                { href: "#section-03", num: "03", label: secondary.report.jump03 },
+                { href: "#section-04", num: "04", label: secondary.report.jump04 },
+              ].map((sec) => (
+                <li key={sec.href}>
+                  <a
+                    href={sec.href}
+                    className="flex items-center gap-2 py-1 text-[#4C5B73] hover:text-[#1436A0] transition-colors"
+                  >
+                    <span className="font-mono text-[#EA580C] tabular-nums">{sec.num}.</span>
+                    <span>{sec.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
           {/* Human Review Accountability Card */}
-          <div className="bg-white border border-[#DCE3EF] p-6 space-y-5">
+          <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-5">
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DCE3EF]">
-              <h2 className="text-xs font-mono text-[#4C5B73]">HUMAN ACCOUNTABILITY</h2>
+              <h2 className="text-xs font-semibold text-[#4C5B73]">
+                {secondary.report.humanAccountability}
+              </h2>
               <span className={`text-xs font-semibold ${reviewMeta.inkClass}`}>
                 {t.reviewStatusLabels[dossier.humanReview.status]}
               </span>
@@ -1023,7 +1271,7 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
             {dossier.humanReview.editorialNotes && (
               <div className="p-3.5 bg-[#F6F8FC] border border-[#DCE3EF] text-xs text-[#0F172A] leading-relaxed">
                 <span className="block font-mono text-[11px] text-[#4C5B73] mb-1">
-                  SIGNED EDITORIAL NOTE
+                  Editorial Note
                 </span>
                 {dossier.humanReview.editorialNotes}
               </div>
@@ -1031,33 +1279,19 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
 
             {/* Verification Checklist Status */}
             <div className="space-y-2 text-xs">
-              <p className="font-medium text-[#0F172A]">Editorial Verification Controls</p>
+              <p className="font-medium text-[#0F172A]">Verification Checklist</p>
               <ul className="space-y-1.5 text-[#4C5B73]">
-                {[
-                  {
-                    ok: dossier.humanReview.checklist.primarySourceInspected,
-                    label: "Primary origin inspected",
-                  },
-                  {
-                    ok: dossier.humanReview.checklist.chainGapsConfirmed,
-                    label: "Transmission gaps confirmed",
-                  },
-                  {
-                    ok: dossier.humanReview.checklist.sourceIndependenceAudited,
-                    label: "Source independence audited",
-                  },
-                  {
-                    ok: dossier.humanReview.checklist.verbatimQuotesVerified,
-                    label: "Verbatim quotes verified",
-                  },
-                ].map((c) => (
+                {VERIFICATION_CHECKLIST_ITEMS.map((item) => {
+                  const ok = dossier.humanReview.checklist[item.key];
+                  return { ok, label: item.label };
+                }).map((c) => (
                   <li key={c.label} className="flex items-center gap-2">
                     <CheckCircle2
                       className={`w-3.5 h-3.5 shrink-0 ${
                         c.ok ? "text-[#0F6A3C]" : "text-[#BCC7DC]"
                       }`}
                     />
-                    <span className={c.ok ? "text-[#0F172A]" : "text-[#76859E]"}>
+                    <span className={c.ok ? "text-[#0F172A]" : "text-[#55657E]"}>
                       {c.label}
                     </span>
                   </li>
@@ -1074,10 +1308,10 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 <ClipboardCheck className="w-4 h-4" />
                 <span>
                   {showSignOffForm
-                    ? "Hide Editorial Review Form"
+                    ? "Hide Review Form"
                     : isCertified
-                      ? "Update Editorial Sign-Off"
-                      : "Review & Certify Dossier"}
+                      ? "Update Review"
+                      : "Review & Sign Off"}
                 </span>
               </button>
             ) : (
@@ -1087,50 +1321,51 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-[#1436A0] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] transition-colors no-print"
               >
                 <ClipboardCheck className="w-4 h-4" />
-                <span>Editor Sign In to Certify</span>
+                <span>Sign In</span>
               </button>
             )}
           </div>
 
           {/* URL Verification Audit Summary */}
           {dossier.urlValidation && (
-            <div className="bg-white border border-[#DCE3EF] p-6 space-y-3">
-              <h2 className="text-xs font-mono text-[#4C5B73]">URL CITATION INTEGRITY CHECK</h2>
+            <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-3">
+              <h2 className="text-xs font-semibold text-[#4C5B73]">Citation Integrity Check</h2>
               <dl className="grid grid-cols-3 gap-3 text-center pt-1">
-                <div className="border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
-                  <dt className="text-[11px] text-[#4C5B73]">Search Verified</dt>
+                <div className="rounded-md border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
+                  <dt className="text-[11px] text-[#4C5B73]">In-Report</dt>
                   <dd className="font-mono text-base font-medium text-[#0F6A3C] tabular-nums">
                     {dossier.urlValidation.verifiedCitationUrls}
                   </dd>
                 </div>
-                <div className="border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
-                  <dt className="text-[11px] text-[#4C5B73]">User Refs</dt>
+                <div className="rounded-md border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
+                  <dt className="text-[11px] text-[#4C5B73]">Retrieved Sources</dt>
                   <dd className="font-mono text-base font-medium text-[#1436A0] tabular-nums">
-                    {dossier.urlValidation.userProvidedUrls}
+                    {dossier.groundedCitations.length}
                   </dd>
                 </div>
-                <div className="border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
-                  <dt className="text-[11px] text-[#4C5B73]">Omitted</dt>
+                <div className="rounded-md border border-[#DCE3EF] bg-[#F6F8FC] py-2.5 px-2">
+                  <dt className="text-[11px] text-[#4C5B73]">Removed</dt>
                   <dd className="font-mono text-base font-medium text-[#B45309] tabular-nums">
                     {dossier.urlValidation.unverifiedUrlsRemoved}
                   </dd>
                 </div>
               </dl>
               <p className="text-[11px] text-[#4C5B73] leading-relaxed">
-                Every URL is checked against retrieved search citations or your submitted
-                reference. Unsupported URLs are automatically stripped and never shown as verified
-                evidence.
+                Every link is checked against retrieved search sources or your{" "}
+                {dossier.urlValidation.userProvidedUrls}{" "}
+                {pluralize(dossier.urlValidation.userProvidedUrls, "user reference")}.
+                Unsupported links are automatically removed.
               </p>
             </div>
           )}
 
-          {/* Open Human Review Questions */}
+          {/* Open Editor Questions */}
           {dossier.humanReviewQuestions.length > 0 && (
-            <div className="bg-white border border-[#DCE3EF] p-6 space-y-3">
-              <h2 className="text-xs font-mono text-[#4C5B73]">
-                EDITOR VERIFICATION PROMPTS
+            <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-3">
+              <h2 className="text-xs font-semibold text-[#4C5B73]">
+                Open Questions for Editor
               </h2>
-              <ul className="space-y-2.5 text-xs text-[#0F172A] leading-relaxed list-decimal pl-4">
+              <ul className="space-y-2.5 text-xs text-[#0F172A] leading-relaxed list-decimal ps-4">
                 {dossier.humanReviewQuestions.map((q, idx) => (
                   <li key={idx}>{q}</li>
                 ))}
@@ -1138,11 +1373,11 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
             </div>
           )}
 
-          {/* Grounded Web Citations */}
+          {/* Retrieved Sources */}
           {dossier.groundedCitations.length > 0 && (
-            <div className="bg-white border border-[#DCE3EF] p-6 space-y-3">
-              <h2 className="text-xs font-mono text-[#4C5B73]">
-                GROUNDED WEB CITATIONS ({dossier.groundedCitations.length})
+            <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-3">
+              <h2 className="text-xs font-semibold text-[#4C5B73]">
+                Retrieved Sources ({dossier.groundedCitations.length})
               </h2>
               <ul className="space-y-2 text-xs">
                 {dossier.groundedCitations.map((cite, idx) =>
@@ -1165,9 +1400,9 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
           )}
 
           {/* Permanent Accountability Audit Trail */}
-          <div className="bg-white border border-[#DCE3EF] p-6 space-y-4">
-            <h2 className="text-xs font-mono text-[#4C5B73]">
-              PUBLIC ACCOUNTABILITY AUDIT TRAIL
+          <div className="bg-white rounded-lg border border-[#DCE3EF] p-6 space-y-4">
+            <h2 className="text-xs font-semibold text-[#4C5B73]">
+              Report History
             </h2>
             <ol className="space-y-4 divide-y divide-[#DCE3EF]">
               {dossier.auditTrail.map((entry) => (

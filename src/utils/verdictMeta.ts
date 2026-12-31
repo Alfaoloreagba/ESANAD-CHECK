@@ -27,7 +27,7 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
     englishLabel: "Verified",
     fullLabel: "Verified (Sahih)",
     shortDescription:
-      "Provenance rubric: unbroken chain to primary record with independent corroboration and no material textual defects.",
+      "Unbroken chain back to an original record, backed by independent sources with no major text errors.",
     inkClass: "text-[#0F6A3C]",
     ruleClass: "border-[#0F6A3C]",
     softSurfaceClass: "bg-[#0F6A3C]/[0.05]",
@@ -35,10 +35,10 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
   hasan: {
     grade: "hasan",
     arabicTerm: "Hasan",
-    englishLabel: "Substantiated",
-    fullLabel: "Substantiated (Hasan)",
+    englishLabel: "Supported",
+    fullLabel: "Supported (Hasan)",
     shortDescription:
-      "Provenance rubric: credible transmission lineage supporting the core claim with minor precision or archival caveats.",
+      "Credible source trail supporting the core claim, with minor precision or archival gaps.",
     inkClass: "text-[#1436A0]",
     ruleClass: "border-[#1436A0]",
     softSurfaceClass: "bg-[#1436A0]/[0.05]",
@@ -46,10 +46,10 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
   daif: {
     grade: "daif",
     arabicTerm: "Da'if",
-    englishLabel: "Weak / Unverified",
-    fullLabel: "Weak / Unverified (Da'if)",
+    englishLabel: "Weak Provenance",
+    fullLabel: "Weak Provenance (Da'if)",
     shortDescription:
-      "Provenance rubric: incomplete, broken, or unattributed chain lacking traceable primary evidence or corroboration.",
+      "Incomplete, broken, or unnamed source trail lacking traceable primary records or independent checks.",
     inkClass: "text-[#B45309]",
     ruleClass: "border-[#B45309]",
     softSurfaceClass: "bg-[#B45309]/[0.06]",
@@ -57,24 +57,13 @@ export const VERDICT_META: Record<VerdictGrade, VerdictMeta> = {
   mawdu: {
     grade: "mawdu",
     arabicTerm: "Mawdu'",
-    englishLabel: "Fabricated / False",
-    fullLabel: "Fabricated / False (Mawdu')",
+    englishLabel: "Fabricated",
+    fullLabel: "Fabricated (Mawdu')",
     shortDescription:
-      "Provenance rubric: directly contradicted by primary records, misattributed origin, or demonstrably false fabrication.",
+      "Directly contradicted by original records, falsely attributed, or clearly made up.",
     inkClass: "text-[#B91C1C]",
     ruleClass: "border-[#B91C1C]",
     softSurfaceClass: "bg-[#B91C1C]/[0.05]",
-  },
-  muallaq: {
-    grade: "muallaq",
-    arabicTerm: "Mu'allaq",
-    englishLabel: "Disputed / Needs Review",
-    fullLabel: "Disputed / Needs Review (Mu'allaq)",
-    shortDescription:
-      "Provenance rubric: authoritative sources conflict or transmission links remain incomplete, requiring human adjudication.",
-    inkClass: "text-[#334155]",
-    ruleClass: "border-[#4C5B73]",
-    softSurfaceClass: "bg-[#334155]/[0.06]",
   },
 };
 
@@ -96,7 +85,7 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     inkClass: "text-[#0F6A3C]",
     ruleClass: "border-[#0F6A3C]",
     softSurfaceClass: "bg-[#0F6A3C]/[0.05]",
-    description: "Primary records and independent sources confirm all material factual elements.",
+    description: "Original records and independent sources confirm every key fact.",
   },
   mostly_true: {
     rating: "mostly_true",
@@ -105,25 +94,25 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     inkClass: "text-[#1436A0]",
     ruleClass: "border-[#1436A0]",
     softSurfaceClass: "bg-[#1436A0]/[0.05]",
-    description: "Core claim is factually supported, with minor omissions or rounding nuances.",
+    description: "The main claim is supported, with minor missing details or rounding.",
   },
   mixed: {
     rating: "mixed",
-    label: "Mixed / Partly Supported",
+    label: "Mixed Evidence",
     shortLabel: "Mixed",
     inkClass: "text-[#B45309]",
     ruleClass: "border-[#B45309]",
     softSurfaceClass: "bg-[#B45309]/[0.06]",
-    description: "Some factual elements are verified while others are contradicted, exaggerated, or missing context.",
+    description: "Some parts check out, while others are exaggerated, contradicted, or lack context.",
   },
   unverified: {
     rating: "unverified",
-    label: "Unverified / Insufficient Evidence",
-    shortLabel: "Unverified",
+    label: "Insufficient Evidence",
+    shortLabel: "Insufficient",
     inkClass: "text-[#334155]",
     ruleClass: "border-[#4C5B73]",
     softSurfaceClass: "bg-[#334155]/[0.06]",
-    description: "Available primary evidence is insufficient to prove or disprove the claim reliably.",
+    description: "Available reliable evidence is not enough to prove or disprove the claim.",
   },
   mostly_false: {
     rating: "mostly_false",
@@ -132,7 +121,7 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     inkClass: "text-[#9A3412]",
     ruleClass: "border-[#9A3412]",
     softSurfaceClass: "bg-[#9A3412]/[0.05]",
-    description: "Contains a narrow factual element, but the central assertion misleads or fails verification.",
+    description: "Includes a small true detail, but the main point misleads or fails checks.",
   },
   false: {
     rating: "false",
@@ -141,41 +130,40 @@ export const JOURNALISTIC_RATING_META: Record<JournalisticRating, JournalisticRa
     inkClass: "text-[#B91C1C]",
     ruleClass: "border-[#B91C1C]",
     softSurfaceClass: "bg-[#B91C1C]/[0.05]",
-    description: "Authoritative primary records directly contradict the factual claim or attribution.",
+    description: "Reliable original records directly contradict the claim or its attribution.",
   },
 };
 
 export const LINK_STATUS_META: Record<
   LinkContinuity,
-  { label: string; arabicTerm: string; inkClass: string; connectorDashed: boolean }
+  { label: string; arabicTerm?: string; inkClass: string; connectorDashed: boolean }
 > = {
   muttasil: {
-    label: "Evidence-Linked",
+    label: "Connected Link",
     arabicTerm: "Muttasil",
     inkClass: "text-[#0F6A3C]",
     connectorDashed: false,
   },
   munqati: {
-    label: "Broken Link / Gap",
+    label: "Broken Link",
     arabicTerm: "Munqati'",
     inkClass: "text-[#B91C1C]",
     connectorDashed: true,
   },
   mudallas: {
-    label: "Concealed / Distorted Attribution",
+    label: "Obscured Attribution",
     arabicTerm: "Mudallas",
     inkClass: "text-[#B45309]",
     connectorDashed: true,
   },
   unverified: {
-    label: "Unverified Transmission",
+    label: "Unverified Source",
     arabicTerm: "Majhul",
     inkClass: "text-[#4C5B73]",
     connectorDashed: true,
   },
   unknown: {
-    label: "Unknown / Undocumented Link",
-    arabicTerm: "Unknown",
+    label: "Undocumented Link",
     inkClass: "text-[#334155]",
     connectorDashed: true,
   },
@@ -186,12 +174,12 @@ export const REVIEW_STATUS_META: Record<
   { label: string; isHumanCertified: boolean; inkClass: string }
 > = {
   pending_review: {
-    label: "AI Preliminary · Awaiting Human Review",
+    label: "AI Preliminary · Pending Review",
     isHumanCertified: false,
     inkClass: "text-[#B45309]",
   },
   in_peer_review: {
-    label: "AI Preliminary · In Human Peer Review",
+    label: "AI Preliminary · In Peer Review",
     isHumanCertified: false,
     inkClass: "text-[#1436A0]",
   },
@@ -201,7 +189,7 @@ export const REVIEW_STATUS_META: Record<
     inkClass: "text-[#0F6A3C]",
   },
   amended: {
-    label: "Human Amended & Certified",
+    label: "Amended & Certified",
     isHumanCertified: true,
     inkClass: "text-[#1436A0]",
   },
@@ -209,15 +197,15 @@ export const REVIEW_STATUS_META: Record<
 
 export const URL_STATUS_META: Record<EvidenceUrlStatus, { label: string; inkClass: string }> = {
   verified_citation: {
-    label: "Verified search citation",
+    label: "Verified search source",
     inkClass: "text-[#0F6A3C]",
   },
   user_provided: {
-    label: "User-provided reference",
+    label: "User reference",
     inkClass: "text-[#1436A0]",
   },
   unverified_removed: {
-    label: "Unverified URL omitted",
+    label: "Unverified link removed",
     inkClass: "text-[#B45309]",
   },
   none: {
@@ -225,6 +213,49 @@ export const URL_STATUS_META: Record<EvidenceUrlStatus, { label: string; inkClas
     inkClass: "text-[#4C5B73]",
   },
 };
+
+export const CHAIN_COMPLETENESS_LABELS: Record<
+  ProvenanceAssessment["chainCompleteness"],
+  string
+> = {
+  complete: "Complete",
+  partial: "Partial",
+  incomplete: "Incomplete",
+};
+
+export const ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  editor: "Editor",
+  member: "Member",
+};
+
+export const VERIFICATION_CHECKLIST_ITEMS = [
+  {
+    key: "primarySourceInspected" as const,
+    label: "Original source checked",
+    detail: "Original record (Asl) or its absence directly inspected",
+  },
+  {
+    key: "chainGapsConfirmed" as const,
+    label: "Source chain gaps confirmed",
+    detail: "Every transmission link and gap (Inqita') confirmed",
+  },
+  {
+    key: "sourceIndependenceAudited" as const,
+    label: "Source independence checked",
+    detail: "Cited sources reviewed for independence and conflicts of interest",
+  },
+  {
+    key: "verbatimQuotesVerified" as const,
+    label: "Quotes and figures matched",
+    detail: "Exact quotes, dates, and numbers checked against original records",
+  },
+] as const;
+
+export function pluralize(count: number, singular: string, plural?: string): string {
+  return count === 1 ? singular : plural ?? `${singular}s`;
+}
 
 export function isSafeHttpUrl(url?: string): boolean {
   if (!url) return false;
@@ -245,7 +276,6 @@ export function deriveJournalisticVerdict(dossier: VerificationDossier): Journal
     hasan: "mostly_true",
     daif: "unverified",
     mawdu: "false",
-    muallaq: "unverified",
   };
   const rating = ratingMap[dossier.verdictGrade];
   return {

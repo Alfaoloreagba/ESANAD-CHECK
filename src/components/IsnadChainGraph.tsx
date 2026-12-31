@@ -122,7 +122,7 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
                       <div
                         className={`w-px flex-1 ${
                           connectorBroken
-                            ? "border-l border-dashed border-[#B91C1C]/55"
+                            ? "border-s border-dashed border-[#B91C1C]/55"
                             : "bg-[#1436A0]/35"
                         }`}
                       />
@@ -145,7 +145,7 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
                       type="button"
                       onClick={() => setSelectedId(isExpanded ? "" : link.id)}
                       aria-expanded={isExpanded}
-                      className="w-full text-left px-5 py-4 flex items-start justify-between gap-4"
+                      className="w-full text-start px-5 py-4 flex items-start justify-between gap-4"
                     >
                       <div className="min-w-0 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#4C5B73]">
@@ -164,11 +164,13 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
                           <span className={`inline-flex items-center gap-1.5 font-medium ${statusMeta.inkClass}`}>
                             {renderStatusIcon(link.linkStatus)}
                             <span>
-                              {statusMeta.label} ({statusMeta.arabicTerm})
+                              {statusMeta.arabicTerm
+                                ? `${statusMeta.label} (${statusMeta.arabicTerm})`
+                                : statusMeta.label}
                             </span>
                           </span>
                           <span className="text-[#BCC7DC]" aria-hidden="true">
-                            /
+                            ·
                           </span>
                           <span className="text-[#4C5B73]">
                             Integrity (&apos;Adalah):{" "}
@@ -177,10 +179,10 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
                             </strong>
                           </span>
                           <span className="text-[#BCC7DC]" aria-hidden="true">
-                            /
+                            ·
                           </span>
                           <span className="text-[#4C5B73]">
-                            Precision (Dabt):{" "}
+                            Accuracy (Dabt):{" "}
                             <strong className="font-medium text-[#0F172A]">
                               {link.dabtRating}
                             </strong>
@@ -205,7 +207,7 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
 
                         {link.evidenceBasis && (
                           <div className="text-xs text-[#4C5B73] bg-white border border-[#DCE3EF] px-3.5 py-2.5 leading-relaxed">
-                            <span className="font-mono text-[11px] text-[#0F172A] mr-1.5">
+                            <span className="font-mono text-[11px] text-[#0F172A] me-1.5">
                               Evidence basis:
                             </span>
                             {link.evidenceBasis}
@@ -278,7 +280,7 @@ export const IsnadChainGraph: React.FC<IsnadChainGraphProps> = ({
 
                   {/* Explicit continuity transition note between broken/unknown links */}
                   {!isLast && connectorBroken && (
-                    <div className="mt-2 ml-1 text-xs text-[#B91C1C] font-mono">
+                    <div className="mt-2 ms-1 text-xs text-[#B91C1C] font-mono">
                       Unverified or broken link between Node {String(link.order).padStart(2, "0")} and Node{" "}
                       {String(nextLink.order).padStart(2, "0")} — not assumed connected
                     </div>

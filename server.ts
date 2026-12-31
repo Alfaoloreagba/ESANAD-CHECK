@@ -9,6 +9,7 @@ import {
   handleVerifyRequest,
 } from "./server/engine.ts";
 import { applySecurityHeaders } from "./server/httpHelpers.ts";
+import { verifyFirebaseBearerToken } from "./server/firebaseAuth.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,15 +66,44 @@ async function startServer() {
   });
 
   app.post("/api/verify", async (req: Request, res: Response) => {
-    const clientKey = req.ip || req.socket.remoteAddress || "unknown";
-    const result = await handleVerifyRequest(req.body, clientKey);
-    sendEngineResult(res, result);
+    try {
+      const clientKey = req.ip || req.socket.remoteAddress || "unknown";
+      const result = await handleVerifyRequest(req.body, clientKey);
+      sendEngineResult(res, result);
+    } catch (err) {
+      console.error("[/api/verify] unexpected error:", err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Unexpected error while verifying this claim. Please retry." });
+      }
+    }
   });
 
   app.post("/api/crosscheck", async (req: Request, res: Response) => {
-    const clientKey = req.ip || req.socket.remoteAddress || "unknown";
-    const result = await handleCrossCheckRequest(req.body, clientKey);
-    sendEngineResult(res, result);
+    try {
+      const authResult = await verifyFirebaseBearerToken(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status).json({ error: authResult.error });
+        return;
+      }
+      const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+      const rateKey = `uid:${authResult.uid}:${clientIp}`;
+      const result = await handleCrossCheckRequest(req.body, rateKey);
+      sendEngineResult(res, result);
+    } catch (err) {
+      console.error("[/api/crosscheck] unexpected error:", err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Unexpected error while running the cross-check. Please retry." });
+      }
+    }
+  });
+
+  app.get("/report/:id", (req: Request, res: Response) => {
+    const rawId = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (!/^[a-zA-Z0-9_-]{3,40}$/.test(rawId)) {
+      res.status(400).json({ error: "Invalid report identifier." });
+      return;
+    }
+    res.redirect(302, `/?view=verify&dossier=${encodeURIComponent(rawId)}`);
   });
 
   if (process.env.NODE_ENV !== "production") {

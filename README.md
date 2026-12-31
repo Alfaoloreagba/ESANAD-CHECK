@@ -1,35 +1,39 @@
 # ESANAD Check
 
-**Fact-Checking Desk | Isnad-inspired provenance review**
+**Education Fact-Checking & Isnad-Inspired Source Verification**
 
-ESANAD Check is a full-stack web application for AI-assisted journalistic fact-checking and source-lineage analysis. It adapts classical Islamic *Isnad* provenance concepts (*chain of transmission*, *'Adalah*, *Dabt*, *Matn*, *Mutaba'at*) strictly as a modern analytical framework—not for issuing formal Hadith authentication rulings—alongside standard journalistic verdicts and mandatory human editorial review.
+ESANAD Check is a full-stack web application for education-focused fact-checking and source-lineage analysis. It helps students, parents, educators, and journalists verify scholarships, exam notices, admissions rules, school policies, accreditation claims, and campus news against official records.
+
+It adapts classical Islamic *Isnad* provenance concepts (*chain of transmission*, *'Adalah*, *Dabt*, *Matn*, *Mutaba'at*) strictly as a modern journalistic verification framework—not for issuing formal Hadith rulings—paired with plain-English verdicts and mandatory human editorial sign-off.
 
 ---
 
 ## Key Features
 
-- **Claim Intake & Live Verification (`/api/verify`)**: Submit a claim or excerpt with an optional **Reference URL (optional)** and subject desk hint to generate a structured verification dossier.
-- **Claim-by-Claim Breakdown**: Complex multi-part statements are decomposed into independently verifiable factual propositions, each with its own journalistic rating and evidence summary.
-- **Separated Verdict & Provenance Assessment**:
-  - **Journalistic Fact-Checking Verdict** (`true`, `mostly_true`, `mixed`, `unverified`, `mostly_false`, `false`) focused on factual accuracy.
-  - **Isnad-Inspired Provenance Grade** (`sahih`, `hasan`, `daif`, `mawdu`, `muallaq`) focused on source-lineage traceability and chain completeness (`complete`, `partial`, `incomplete`).
-- **Evidence-Only Transmission Chain (`IsnadChainGraph`)**: Visualizes documented transmission steps without inventing missing intermediaries; gaps and undocumented origins are explicitly marked as `unknown` or `munqati`.
-- **URL Validation Against Retrieved Evidence**: Every source URL in a generated report is verified against retrieved web-search citations or the user-submitted reference URL; unsupported URLs are stripped and flagged rather than displayed as verified evidence.
-- **Transparent Source Credibility Scoring**: Evaluates sources across five criteria (*independence*, *precision*, *primaryAccess*, *transparency*, *corroboration*), each paired with a plain-language evidentiary justification (`criteriaBasis`).
-- **Targeted Cross-Checks (`/api/crosscheck`)**: Editors can run focused live web searches against a specific claim proposition or transmission link directly from the dossier view.
-- **AI Preliminary vs. Human-Certified Editorial Sign-Off**: Clear visual separation between preliminary AI-generated findings and human-certified editorial decisions, with an interactive review checklist, dual-verdict overrides, and editorial notes.
-- **Archive & Report Export**: Browse, filter, and search saved dossiers (persisted locally in browser `localStorage`) and export complete Markdown verification reports.
+- **Education-First Fact-Checking (`/api/verify`)**: Submit text claims, article links, screenshots, videos, or audio clips across six education desks (`Admissions & Exams`, `Scholarships & Aid`, `School Policies & Fees`, `Accreditation & Degrees`, `Curriculum & Science`, `Campus Safety & EdTech`).
+- **Live Open-Web Search & Official Source Priority (`server/webSearch.ts`)**: Uses **Tavily**, **Exa**, or **Serper** when configured, automatically prioritizing official government, ministry, exam-board, university, and DOI research sources. Falls back seamlessly to zero-key **Google News RSS + Crossref + Wikipedia** if no search key is set.
+- **Scholarship & Exam Scam Red-Flag Detection (`server/educationSafety.ts`)**: Detects upfront-fee requests, BVN/NIN/OTP/card prompts, urgency/forwarding language, leaked-exam claims, URL shorteners, and unofficial blog hosts claiming official authority—surfacing an **Education Verification & Safety** card with academic session and official portal links.
+- **Separated Verdict & 4-Tier Isnad Scale**:
+  - **Fact-Check Verdict**: `true`, `mostly_true`, `mixed`, `unverified`, `mostly_false`, `false`.
+  - **Isnad Source-Chain Grade**: `sahih` (Verified), `hasan` (Supported), `daif` (Weak), `mawdu` (Fabricated).
+- **Evidence-Only Transmission Chain & Citation Audit**: Visualizes documented links without inventing missing intermediaries, checks every citation URL against retrieved sources, and strips unsupported URLs.
+- **IFCN-Aligned Transparency & SEO**: Dedicated **Transparency & Funding** page (`?view=transparency`), **Corrections**, **Privacy**, and **Terms** pages, dynamic Schema.org `ClaimReview` JSON-LD on reports, clean shareable `/report/:id` permalinks, and one-tap **WhatsApp / X / Facebook** sharing.
+- **Mandatory Human Editorial Review**: AI findings stay preliminary until a verified human editor signs off via the Review Desk (`HumanReviewDesk` + `EditorialSignOffPanel`). Admin Console includes role management, site controls, audit logs, and legacy label cleanup.
+- **6 Languages (with RTL Arabic)**: English (`en`), Arabic (`ar`), French (`fr`), Hausa (`ha`), Yoruba (`yo`), and Igbo (`ig`).
 
 ---
 
 ## Tech Stack
 
 - **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide icons
-- **Backend**: Express 4 running on Node.js via `tsx` (`server.ts`)
-- **AI Providers**:
-  - **OpenRouter** (primary default): `qwen/qwen3-coder` with `openrouter:web_search` tool grounding and automatic fallbacks (`json_object` → `plain`)
-  - **Gemini API** (fallback via `@google/genai` when no OpenRouter key is configured)
-- **Validation & Security**: Custom server-side schema normalization, URL/SSRF filtering, prompt-injection delimiter neutralization, and sliding-window IP rate limiting (`server/validation.ts`)
+- **Backend**: Express 4 (`server.ts`) + Vercel serverless functions (`api/*.ts`)
+- **Database & Auth**: Firebase Firestore & Firebase Authentication (Google + Email/Password)
+- **AI Providers** (configured server-side):
+  - **Groq** (`GROQ_API_KEY`) — recommended free-tier primary provider (`openai/gpt-oss-120b`)
+  - **Google Gemini** (`GEMINI_API_KEY`, `@google/genai`) — multimodal & fallback provider
+  - **xAI Grok** (`XAI_API_KEY`) / **Mistral** (`MISTRAL_API_KEY`) — optional providers
+- **Live Web Search**: **Tavily** (`TAVILY_API_KEY`, recommended free tier), **Exa** (`EXA_API_KEY`), or **Serper** (`SERPER_API_KEY`), with automatic Google News RSS + Crossref + Wikipedia fallback
+- **Security**: Server-side Firebase ID token verification (`server/firebaseAuth.ts`), SSRF-safe URL validation, prompt-injection delimiter handling, strict Firestore rules (`firestore.rules`), and sliding-window rate limiting
 
 ---
 
@@ -37,36 +41,30 @@ ESANAD Check is a full-stack web application for AI-assisted journalistic fact-c
 
 ```text
 .
-├── .env.example              # Environment variable template (no secrets)
-├── .gitignore                # Ignores node_modules, dist, logs, and .env* files
-├── index.html                # App HTML entry point
-├── metadata.json             # App metadata and capability declarations
-├── package.json              # Scripts and dependencies
-├── server.ts                 # Express server, AI routing, API endpoints, Vite dev middleware
+├── .env.example                 # Environment variable template (no secrets)
+├── .gitignore                   # Excludes node_modules, dist, logs, .env*, .aistudio/
+├── api/                         # Serverless API handlers (health, verify, crosscheck)
+├── docs/TECHNICAL_DOCS.md       # Extended technical architecture notes
+├── firestore.rules              # Deployed Firestore security rules
+├── index.html                   # HTML entry point, OG meta, WebApplication JSON-LD
+├── public/                      # og-card.jpg, robots.txt, sitemap.xml
+├── server.ts                    # Express server, security headers, /report/:id redirect
 ├── server/
-│   └── validation.ts         # Schema validation, URL/SSRF verification, prompt sanitization
+│   ├── educationSafety.ts       # Official host matching, scam red flags, academic session parser
+│   ├── engine.ts                # Multi-provider AI routing, grounding & report pipeline
+│   ├── firebaseAuth.ts          # Server-side Firebase ID token verifier
+│   ├── httpHelpers.ts           # Security headers & HTTP utilities
+│   ├── validation.ts            # Schema normalization, SSRF checks, rate limiting
+│   └── webSearch.ts             # Tavily/Exa/Serper + News RSS/Crossref/Wikipedia fallback
 ├── src/
-│   ├── App.tsx               # Main application shell, state, and localStorage persistence
-│   ├── main.tsx              # React entry point
-│   ├── index.css             # Tailwind CSS entry
-│   ├── components/
-│   │   ├── ArchiveView.tsx           # Dossier archive, filtering, and search
-│   │   ├── ClaimIntakeView.tsx       # Fact-Checking Desk submission form
-│   │   ├── DossierReportView.tsx     # Detailed dossier report and targeted cross-checks
-│   │   ├── EditorialSignOffPanel.tsx # Human review checklist and dual-verdict sign-off
-│   │   ├── HumanReviewDesk.tsx       # Editorial review queue and status tracking
-│   │   ├── IsnadChainGraph.tsx       # Interactive chain-of-transmission visualization
-│   │   ├── MethodologyView.tsx       # Analytical framework & methodology reference
-│   │   └── TopBar.tsx                # Primary navigation bar
-│   ├── data/
-│   │   └── seedDossiers.ts           # Example starter dossiers
-│   ├── types/
-│   │   └── esanad.ts                 # Shared TypeScript interfaces
-│   └── utils/
-│       ├── reportExport.ts           # Complete Markdown export & download helpers
-│       └── verdictMeta.ts            # Labels, colors, URL safety checks, and derived scores
-└── docs/
-    └── TECHNICAL_DOCS.md     # Detailed architecture, API, security, and milestone docs
+│   ├── App.tsx                  # App shell, URL routing (/report/:id + ?view=), Firestore sync
+│   ├── auth/                    # Firebase Auth context & modal
+│   ├── components/              # Intake, Archive, Report, Review Desk, Admin, Policy, Methodology
+│   ├── i18n/                    # 6-language bundles (en, ar, fr, ha, yo, ig) + RTL support
+│   ├── lib/firestoreService.ts  # Firestore persistence, roles & legacy migration
+│   ├── types/esanad.ts          # Shared TypeScript interfaces
+│   └── utils/                   # Verdict metadata, URL safety, Markdown export, media helpers
+└── vercel.json                  # Vercel build, /report/:id redirect & SPA rewrites
 ```
 
 ---
@@ -75,8 +73,9 @@ ESANAD Check is a full-stack web application for AI-assisted journalistic fact-c
 
 ### Prerequisites
 
-- Node.js 20+ (or Bun)
-- An **OpenRouter API key** (recommended) or a billing-enabled **Gemini API key**
+- **Node.js 22.6+** for `npm start` (`node server.ts`), or **Node.js 20+** using `npm run dev` / `npx tsx server.ts`
+- A **Groq API key** (free tier) or **Gemini API key**
+- Recommended: a **Tavily API key** (free tier) for broad open-web search
 
 ### 1. Install Dependencies
 
@@ -86,7 +85,7 @@ npm install
 
 ### 2. Configure Environment Variables
 
-Copy `.env.example` to `.env` and fill in your credentials (never commit `.env` to GitHub—it is ignored by `.gitignore`):
+Copy `.env.example` to `.env` and fill in your credentials (never commit `.env`):
 
 ```bash
 cp .env.example .env
@@ -94,19 +93,20 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | Recommended | OpenRouter API key (`sk-or-...`). Takes priority over `GEMINI_API_KEY`. |
-| `OPENROUTER_MODEL` | Optional | Overrides the default OpenRouter model (`qwen/qwen3-coder`). Example alternative: `qwen/qwen3-coder-next`. |
-| `GEMINI_API_KEY` | Fallback | Used only if `OPENROUTER_API_KEY` is unset. An `sk-or-` key placed here is also detected as OpenRouter. |
-| `APP_URL` | Optional | Public hosted URL passed as `HTTP-Referer` to OpenRouter (validated as a public `http(s)` URL). |
-| `PORT` | Optional | Server listening port (defaults to `3000`). |
+| `GROQ_API_KEY` | Recommended | Free-tier Groq API key (defaults to `openai/gpt-oss-120b`). |
+| `GEMINI_API_KEY` | Optional | Google Gemini API key for multimodal analysis & fallback. |
+| `TAVILY_API_KEY` | Recommended | Free-tier Tavily key for live open-web search. |
+| `EXA_API_KEY` / `SERPER_API_KEY` | Optional | Alternative live web-search providers. |
+| `XAI_API_KEY` / `MISTRAL_API_KEY` | Optional | Optional alternative AI providers. |
+| `APP_URL` | Optional | Public hosted URL (used in headers & polite-pool User-Agent). |
+| `CONTACT_EMAIL` | Optional | Contact email used in Crossref polite-pool User-Agent. |
+| `PORT` | Optional | Server port (defaults to `3000`). |
 
 ### 3. Run in Development
 
 ```bash
 npm run dev
 ```
-
-The server starts at `http://localhost:3000` with Express API routes and Vite middleware mounted together.
 
 ### 4. Type Check & Production Build
 
@@ -116,21 +116,32 @@ npm run build    # Builds frontend into dist/
 NODE_ENV=production npm start
 ```
 
+> **Note:** On hosts running Node 20 (without native TypeScript stripping), start the Express server with `NODE_ENV=production npx tsx server.ts`, or deploy via Vercel using `vercel.json` + `api/*.ts`.
+
+---
+
+## Post-Deployment Checklist
+
+1. Add `GROQ_API_KEY`, `TAVILY_API_KEY`, and optional `GEMINI_API_KEY` / `APP_URL` in your hosting provider's environment settings.
+2. Add your production domain to **Firebase Console → Authentication → Settings → Authorized domains** so Google sign-in works.
+3. Update `public/robots.txt` and `public/sitemap.xml` with your final absolute domain URL.
+4. Keep `firestore.rules` synced via Firebase CLI if modified.
+
 ---
 
 ## API Overview
 
-| Method | Endpoint | Rate Limit | Purpose |
+| Method | Endpoint | Access / Rate Limit | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | None | Returns service status, active provider (`openrouter`, `gemini`, or `unconfigured`), and active model name. |
-| `POST` | `/api/verify` | 10 / 10 min per IP | Verifies a submitted claim (10–4,000 chars) with optional public reference URL and desk hint. |
-| `POST` | `/api/crosscheck` | 20 / 10 min per IP | Runs a targeted live evidence cross-check for a specific proposition or link. |
-
-See [`docs/TECHNICAL_DOCS.md`](./docs/TECHNICAL_DOCS.md) for full request/response details, evidentiary rules, security safeguards, and development history.
+| `GET` | `/api/health` | Public | Returns service status, active AI provider, model, and active `webSearchProvider`. |
+| `POST` | `/api/verify` | 10 / 10 min per IP (4.5 MB limit) | Verifies education claims, links, images, video keyframes, or audio with scam red-flag checks. |
+| `POST` | `/api/crosscheck` | Firebase Auth Bearer token + 15 / 10 min per `uid:ip` (64 KB) | Runs a focused live evidence cross-check against retrieved sources. |
+| `GET` | `/report/:id` | Public | Validates ID and redirects (`302`) to `/?view=verify&dossier=:id`. |
 
 ---
 
 ## Security Note
 
-- `.gitignore` excludes `.env*` (keeping only `.env.example`) so secrets are never pushed to GitHub.
-- All AI API keys stay strictly server-side; the frontend communicates exclusively with `/api/*`.
+- `.gitignore` excludes `.env*` (keeping only `.env.example`) and `.aistudio/`.
+- All AI and search API keys stay strictly server-side; the frontend only calls `/api/*`.
+- `firestore.rules` enforces public read access only on visible reports, validates `educationContext` schema, and restricts moderation, roles, and settings to verified editorial staff.

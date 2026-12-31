@@ -22,6 +22,7 @@ import type {
   ReviewStatus,
   SiteSettings,
   UserRole,
+  VerdictGrade,
   VerificationDossier,
 } from "../types/esanad";
 import { db, handleFirestoreError, OperationType } from "./firebase";
@@ -115,15 +116,24 @@ function sanitizeDossierForFirestore(
             : undefined,
         }
       : undefined,
-    headline: (dossier.headline || "Verification Dossier").slice(0, 300),
-    category: (dossier.category || "Public Policy").slice(0, 80),
+    headline: (dossier.headline || "Fact-Check Report").slice(0, 300),
+    category: (dossier.category || "Admissions & Exams").slice(0, 80),
     verdictGrade: dossier.verdictGrade,
-    verdictLabel: (dossier.verdictLabel || "Disputed / Needs Review").slice(0, 160),
+    verdictLabel: (dossier.verdictLabel || "Weak Provenance (Da'if)").slice(0, 160),
     confidenceScore: Math.max(0, Math.min(100, Number(dossier.confidenceScore) || 0)),
     journalisticVerdict: dossier.journalisticVerdict,
     provenanceAssessment: dossier.provenanceAssessment,
     claimBreakdown: dossier.claimBreakdown?.slice(0, 20),
     urlValidation: dossier.urlValidation,
+    educationContext: dossier.educationContext
+      ? {
+          academicSession: dossier.educationContext.academicSession?.slice(0, 60),
+          officialPortalUrl: dossier.educationContext.officialPortalUrl?.slice(0, 2048),
+          scamRiskLevel: dossier.educationContext.scamRiskLevel,
+          redFlags: (dossier.educationContext.redFlags ?? []).slice(0, 6).map((f) => f.slice(0, 260)),
+          studentSafetyAdvice: dossier.educationContext.studentSafetyAdvice?.slice(0, 400),
+        }
+      : undefined,
     executiveSummary: (dossier.executiveSummary || "").slice(0, 4000),
     reviewStatus: dossier.humanReview.status,
     matnAnalysis: dossier.matnAnalysis,
@@ -140,10 +150,57 @@ function sanitizeDossierForFirestore(
   return stripUndefined(safeDoc);
 }
 
+function normalizeLegacyVerdictGrade(raw: unknown): VerdictGrade {
+  if (raw === "sahih" || raw === "hasan" || raw === "daif" || raw === "mawdu") {
+    return raw;
+  }
+  return "daif";
+}
+
 function docToDossier(data: Record<string, unknown>, id: string): VerificationDossier {
+  const base = data as unknown as VerificationDossier;
+  const rawGrade = data.verdictGrade;
+  const verdictGrade = normalizeLegacyVerdictGrade(rawGrade);
+  const verdictLabel =
+    rawGrade === "muallaq" || !base.verdictLabel
+      ? "Weak Provenance (Da'if)"
+      : base.verdictLabel;
+
+  const provenanceAssessment = base.provenanceAssessment
+    ? {
+        ...base.provenanceAssessment,
+        grade: normalizeLegacyVerdictGrade(base.provenanceAssessment.grade),
+        label:
+          (base.provenanceAssessment.grade as unknown) === "muallaq"
+            ? "Weak Provenance (Da'if)"
+            : base.provenanceAssessment.label,
+      }
+    : undefined;
+
+  const humanReview = base.humanReview
+    ? {
+        ...base.humanReview,
+        originalAiVerdict: base.humanReview.originalAiVerdict
+          ? normalizeLegacyVerdictGrade(base.humanReview.originalAiVerdict)
+          : undefined,
+      }
+    : base.humanReview;
+
+  const auditTrail = Array.isArray(base.auditTrail)
+    ? base.auditTrail.map((entry) => ({
+        ...entry,
+        verdictAtStep: normalizeLegacyVerdictGrade(entry.verdictAtStep),
+      }))
+    : [];
+
   return {
-    ...(data as unknown as VerificationDossier),
+    ...base,
     id,
+    verdictGrade,
+    verdictLabel,
+    provenanceAssessment,
+    humanReview,
+    auditTrail,
     submittedByUid: typeof data.submittedByUid === "string" ? data.submittedByUid : undefined,
     visibility: data.visibility === "hidden" ? "hidden" : "public",
     featured: Boolean(data.featured),
@@ -151,27 +208,50 @@ function docToDossier(data: Record<string, unknown>, id: string): VerificationDo
   };
 }
 
-export async function ensureUserProfileAndRole(user: User): Promise<{
+export async function ensureUserProfileAndRole(
+  user: User,
+  preferredDisplayName?: string
+): Promise<{
   profile: AppUserProfile;
   role: UserRole;
   adminRecord: AdminRoleRecord | null;
 }> {
   const userPath = `users/${user.uid}`;
   const adminPath = `admins/${user.uid}`;
+  const emailLower = (user.email || "").toLowerCase();
   const isBootstrapped =
-    user.emailVerified &&
-    (user.email || "").toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
+    user.emailVerified && emailLower === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
+
+  const emailPrefix = user.email?.split("@")[0] || "ESANAD Member";
+  const resolvedDisplayName = (
+    preferredDisplayName?.trim() ||
+    user.displayName?.trim() ||
+    emailPrefix
+  ).slice(0, 120);
+
+  // Guard: Firestore rules require incoming().email == request.auth.token.email
+  if (!user.email) {
+    return {
+      profile: {
+        uid: user.uid,
+        email: "",
+        displayName: resolvedDisplayName,
+        photoURL: user.photoURL || undefined,
+        role: isBootstrapped ? "super_admin" : "member",
+      },
+      role: isBootstrapped ? "super_admin" : "member",
+      adminRecord: null,
+    };
+  }
 
   let profile: AppUserProfile;
   try {
     const userSnap = await getDoc(doc(db, "users", user.uid));
-    const displayName =
-      (user.displayName || user.email?.split("@")[0] || "ESANAD Member").slice(0, 120);
     if (!userSnap.exists()) {
       const payload = stripUndefined({
         uid: user.uid,
-        email: (user.email || "unknown@example.com").slice(0, 254),
-        displayName,
+        email: user.email.slice(0, 254),
+        displayName: resolvedDisplayName,
         photoURL: user.photoURL ? user.photoURL.slice(0, 512) : undefined,
         role: "member" as UserRole,
         createdAt: serverTimestamp(),
@@ -180,18 +260,39 @@ export async function ensureUserProfileAndRole(user: User): Promise<{
       await setDoc(doc(db, "users", user.uid), payload);
       profile = {
         uid: user.uid,
-        email: user.email || "",
-        displayName,
+        email: user.email,
+        displayName: resolvedDisplayName,
         photoURL: user.photoURL || undefined,
         role: isBootstrapped ? "super_admin" : "member",
       };
     } else {
       const data = userSnap.data();
+      const storedName = String(data.displayName || "").trim();
+      const storedPhoto = typeof data.photoURL === "string" ? data.photoURL : undefined;
+      const shouldSyncName =
+        Boolean(preferredDisplayName?.trim()) &&
+        storedName !== preferredDisplayName!.trim().slice(0, 120) &&
+        (storedName === emailPrefix || storedName === "ESANAD Member" || !storedName);
+      const shouldSyncPhoto =
+        Boolean(user.photoURL) && !storedPhoto;
+
+      if (shouldSyncName || shouldSyncPhoto) {
+        const nextName = shouldSyncName ? preferredDisplayName!.trim().slice(0, 120) : storedName;
+        await updateDoc(
+          doc(db, "users", user.uid),
+          stripUndefined({
+            displayName: nextName,
+            photoURL: user.photoURL ? user.photoURL.slice(0, 512) : storedPhoto,
+            updatedAt: serverTimestamp(),
+          })
+        ).catch(() => undefined);
+      }
+
       profile = {
         uid: user.uid,
         email: String(data.email || user.email || ""),
-        displayName: String(data.displayName || displayName),
-        photoURL: typeof data.photoURL === "string" ? data.photoURL : undefined,
+        displayName: shouldSyncName ? preferredDisplayName!.trim().slice(0, 120) : (storedName || resolvedDisplayName),
+        photoURL: storedPhoto || user.photoURL || undefined,
         role: (data.role as UserRole) || "member",
         createdAt: toIsoString(data.createdAt),
         updatedAt: toIsoString(data.updatedAt),
@@ -206,7 +307,7 @@ export async function ensureUserProfileAndRole(user: User): Promise<{
 
   try {
     const adminSnap = await getDoc(doc(db, "admins", user.uid));
-    if (adminSnap.exists()) {
+    if (adminSnap.exists() && (!isBootstrapped || adminSnap.data().role === "super_admin")) {
       const data = adminSnap.data();
       adminRecord = {
         uid: user.uid,
@@ -218,18 +319,50 @@ export async function ensureUserProfileAndRole(user: User): Promise<{
         updatedAt: toIsoString(data.updatedAt),
       };
       effectiveRole = adminRecord.role;
+      if (isBootstrapped && profile.role !== "super_admin") {
+        await updateDoc(doc(db, "users", user.uid), {
+          role: "super_admin",
+          displayName: profile.displayName.slice(0, 120),
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+      if (isBootstrapped) {
+        const editorSnap = await getDoc(doc(db, "editors", user.uid)).catch(() => null);
+        if (!editorSnap || !editorSnap.exists()) {
+          const editorPayload = stripUndefined({
+            uid: user.uid,
+            displayName: profile.displayName.slice(0, 120),
+            title: adminRecord.title.slice(0, 120),
+            specialty: "Platform Governance, Editorial Oversight & Primary Verification",
+            role: "super_admin" as const,
+            photoURL: profile.photoURL ? profile.photoURL.slice(0, 512) : undefined,
+            updatedAt: serverTimestamp(),
+          });
+          await setDoc(doc(db, "editors", user.uid), editorPayload).catch(() => undefined);
+        }
+      }
     } else if (isBootstrapped) {
-      // Automatically bootstrap verified owner email as Super Admin on first sign-in
+      // Automatically bootstrap or restore verified owner email as Super Admin
       const adminPayload = {
         uid: user.uid,
         role: "super_admin" as const,
         displayName: profile.displayName.slice(0, 120),
         title: "Editor-in-Chief & Super Admin",
         grantedBy: user.uid,
-        createdAt: serverTimestamp(),
+        createdAt: adminSnap.exists() ? adminSnap.data().createdAt : serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(db, "admins", user.uid), adminPayload);
+      if (adminSnap.exists()) {
+        await updateDoc(doc(db, "admins", user.uid), {
+          role: "super_admin",
+          displayName: profile.displayName.slice(0, 120),
+          title: "Editor-in-Chief & Super Admin",
+          grantedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, "admins", user.uid), adminPayload);
+      }
       const editorPayload = stripUndefined({
         uid: user.uid,
         displayName: profile.displayName.slice(0, 120),
@@ -265,6 +398,29 @@ export async function ensureUserProfileAndRole(user: User): Promise<{
     role: effectiveRole,
     adminRecord,
   };
+}
+
+export async function updateMyDisplayName(
+  uid: string,
+  displayName: string,
+  isStaff: boolean
+): Promise<void> {
+  const safeName = displayName.trim().slice(0, 120);
+  if (!safeName) return;
+  try {
+    await updateDoc(doc(db, "users", uid), {
+      displayName: safeName,
+      updatedAt: serverTimestamp(),
+    });
+    if (isStaff) {
+      await updateDoc(doc(db, "editors", uid), {
+        displayName: safeName,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
 }
 
 export async function logAdminAction(
@@ -679,5 +835,131 @@ export async function fetchAdminLogs(): Promise<AdminAuditLogEntry[]> {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, "adminLogs");
+  }
+}
+
+export interface LegacyMigrationResult {
+  checked: number;
+  updated: number;
+  alreadyClean: number;
+}
+
+const CANONICAL_VERDICT_LABELS: Record<VerdictGrade, string> = {
+  sahih: "Authentic (Sahih)",
+  hasan: "Supported (Hasan)",
+  daif: "Weak Provenance (Da'if)",
+  mawdu: "Fabricated (Mawdu')",
+};
+
+function isLegacyVerdictLabel(raw: unknown): boolean {
+  if (typeof raw !== "string") return true;
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  return (
+    lower.includes("mu'allaq") ||
+    lower.includes("muallaq") ||
+    lower.includes("disputed / needs review") ||
+    lower === "weak / unverified" ||
+    lower === "weak / unverified (da'if)" ||
+    lower === "substantiated" ||
+    lower === "substantiated (hasan)" ||
+    lower === "fabricated / false" ||
+    lower === "fabricated / false (mawdu')"
+  );
+}
+
+export async function migrateLegacyDossierLabels(
+  actorUid: string,
+  actorName: string
+): Promise<LegacyMigrationResult> {
+  try {
+    const q = query(collection(db, "dossiers"), limit(200));
+    const snap = await getDocs(q);
+    let updated = 0;
+
+    for (const snapDoc of snap.docs) {
+      const data = snapDoc.data() as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+
+      const rawGrade = data.verdictGrade;
+      const nextGrade = normalizeLegacyVerdictGrade(rawGrade);
+      if (rawGrade !== nextGrade) {
+        patch.verdictGrade = nextGrade;
+      }
+
+      const canonicalLabel = CANONICAL_VERDICT_LABELS[nextGrade];
+      if (isLegacyVerdictLabel(data.verdictLabel) && data.verdictLabel !== canonicalLabel) {
+        patch.verdictLabel = canonicalLabel;
+      }
+
+      const prov = data.provenanceAssessment as Record<string, unknown> | undefined;
+      if (prov && typeof prov === "object") {
+        const nextProvGrade = normalizeLegacyVerdictGrade(prov.grade);
+        const nextProvLabel = CANONICAL_VERDICT_LABELS[nextProvGrade];
+        if (
+          prov.grade !== nextProvGrade ||
+          (isLegacyVerdictLabel(prov.label) && prov.label !== nextProvLabel)
+        ) {
+          patch.provenanceAssessment = stripUndefined({
+            ...prov,
+            grade: nextProvGrade,
+            label: nextProvLabel,
+          });
+        }
+      }
+
+      const hr = data.humanReview as Record<string, unknown> | undefined;
+      if (hr && typeof hr === "object" && hr.originalAiVerdict !== undefined) {
+        const nextOrig = normalizeLegacyVerdictGrade(hr.originalAiVerdict);
+        if (hr.originalAiVerdict !== nextOrig) {
+          patch.humanReview = stripUndefined({
+            ...hr,
+            originalAiVerdict: nextOrig,
+          });
+        }
+      }
+
+      if (Array.isArray(data.auditTrail)) {
+        let trailChanged = false;
+        const nextTrail = data.auditTrail.map((entry) => {
+          if (!entry || typeof entry !== "object") return entry;
+          const e = entry as Record<string, unknown>;
+          const nextStep = normalizeLegacyVerdictGrade(e.verdictAtStep);
+          if (e.verdictAtStep !== nextStep) {
+            trailChanged = true;
+            return { ...e, verdictAtStep: nextStep };
+          }
+          return e;
+        });
+        if (trailChanged) {
+          patch.auditTrail = nextTrail;
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        patch.updatedAt = serverTimestamp();
+        await updateDoc(doc(db, "dossiers", snapDoc.id), patch);
+        updated += 1;
+      }
+    }
+
+    if (updated > 0) {
+      await logAdminAction(
+        actorUid,
+        actorName,
+        "Cleaned Legacy Labels",
+        "dossiers",
+        `Updated ${updated} of ${snap.docs.length} stored reports to the 4-tier plain-English scale.`
+      );
+    }
+
+    return {
+      checked: snap.docs.length,
+      updated,
+      alreadyClean: snap.docs.length - updated,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, "dossiers");
   }
 }

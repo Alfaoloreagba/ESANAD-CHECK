@@ -39,6 +39,7 @@ import {
   VERDICT_META,
 } from "../utils/verdictMeta";
 import { useLanguage } from "../i18n/LanguageContext";
+import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 
 export interface UnifiedVerificationSubmission {
   claim: string;
@@ -51,6 +52,7 @@ export interface UnifiedVerificationSubmission {
 
 interface ClaimIntakeViewProps {
   dossiers: VerificationDossier[];
+  isLoading?: boolean;
   siteSettings?: SiteSettings;
   isVerifying: boolean;
   verificationStageIndex: number;
@@ -63,12 +65,12 @@ interface ClaimIntakeViewProps {
 
 const CLAIM_DOMAINS = [
   "Auto-Detect",
-  "Public Policy",
-  "Science & Health",
-  "Historical & Quotes",
-  "Economics & Trade",
-  "Media & Viral",
-  "Geopolitics",
+  "Admissions & Exams",
+  "Scholarships & Aid",
+  "School Policies & Fees",
+  "Accreditation & Degrees",
+  "Curriculum & Science",
+  "Campus Safety & EdTech",
 ];
 
 function InputTypeIcon({
@@ -97,6 +99,7 @@ function InputTypeIcon({
 
 export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
   dossiers,
+  isLoading = false,
   siteSettings,
   isVerifying,
   verificationStageIndex,
@@ -107,7 +110,8 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
   onDismissError,
 }) => {
   const submissionsPaused = siteSettings ? !siteSettings.submissionsEnabled : false;
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
+  const secondary = SECONDARY_LABELS[language];
   const [inputText, setInputText] = useState("");
   const [explicitUrls, setExplicitUrls] = useState<string[]>([]);
   const [urlDrawerOpen, setUrlDrawerOpen] = useState(false);
@@ -338,11 +342,23 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
     }
   };
 
-  const recentDossiers = dossiers.slice(0, 3);
-  const certifiedCount = dossiers.filter(
+  const publicDossiers = useMemo(
+    () => dossiers.filter((d) => (d.visibility ?? "public") === "public"),
+    [dossiers]
+  );
+  const recentDossiers = useMemo(() => {
+    return [...dossiers]
+      .sort((a, b) => {
+        const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured));
+        if (featDiff !== 0) return featDiff;
+        return (b.submittedAt || "").localeCompare(a.submittedAt || "");
+      })
+      .slice(0, 3);
+  }, [dossiers]);
+  const certifiedCount = publicDossiers.filter(
     (d) => REVIEW_STATUS_META[d.humanReview.status].isHumanCertified
   ).length;
-  const pendingCount = dossiers.filter(
+  const pendingCount = publicDossiers.filter(
     (d) => !REVIEW_STATUS_META[d.humanReview.status].isHumanCertified
   ).length;
 
@@ -462,7 +478,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                   {attachments.map((att) => (
                     <div
                       key={att.id}
-                      className="group relative inline-flex items-center gap-2.5 max-w-full rounded-xl bg-[#F6F8FC] border border-[#DCE3EF] p-1.5 pr-2.5"
+                      className="group relative inline-flex items-center gap-2.5 max-w-full rounded-xl bg-[#F6F8FC] border border-[#DCE3EF] p-1.5 pe-2.5"
                     >
                       {att.previewDataUrl ? (
                         <div className="relative w-11 h-11 rounded-lg overflow-hidden bg-[#EDF1F8] shrink-0">
@@ -508,7 +524,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                         type="button"
                         onClick={() => handleRemoveAttachment(att.id)}
                         aria-label={`Remove ${att.name}`}
-                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#4C5B73] hover:text-[#B91C1C] hover:bg-white transition-colors shrink-0"
+                        className="w-8 h-8 sm:w-6 sm:h-6 rounded-full inline-flex items-center justify-center text-[#4C5B73] hover:text-[#B91C1C] hover:bg-white transition-colors shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -568,7 +584,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                   onPaste={handlePaste}
                   onKeyDown={handleKeyDown}
                   placeholder={t.intake.placeholder}
-                  className="w-full text-[15px] sm:text-base text-[#0F172A] placeholder:text-[#76859E] bg-transparent border-0 focus:outline-none focus:ring-0 resize-none leading-relaxed min-h-[84px]"
+                  className="w-full text-[15px] sm:text-base text-[#0F172A] placeholder:text-[#55657E] bg-transparent border-0 focus:outline-none focus:ring-0 resize-none leading-relaxed min-h-[84px]"
                 />
               </div>
 
@@ -595,7 +611,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                         }
                       }}
                       placeholder={t.intake.urlPlaceholder}
-                      className="flex-1 min-w-0 bg-transparent text-sm text-[#0F172A] placeholder:text-[#76859E] focus:outline-none"
+                      className="flex-1 min-w-0 bg-transparent text-sm text-[#0F172A] placeholder:text-[#55657E] focus:outline-none"
                     />
                     <button
                       type="button"
@@ -714,7 +730,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                     value={domain}
                     disabled={isVerifying}
                     onChange={(e) => setDomain(e.target.value)}
-                    className="hidden sm:block text-xs font-medium text-[#4C5B73] bg-transparent hover:text-[#1436A0] px-2 py-1.5 rounded-lg hover:bg-[#F6F8FC] focus:outline-none focus:ring-1 focus:ring-[#1436A0]/30 transition-colors cursor-pointer"
+                    className="max-w-[132px] sm:max-w-none text-xs font-medium text-[#4C5B73] bg-transparent hover:text-[#1436A0] px-2 py-2 sm:py-1.5 rounded-lg hover:bg-[#F6F8FC] focus:outline-none focus:ring-1 focus:ring-[#1436A0]/30 transition-colors cursor-pointer truncate"
                   >
                     {CLAIM_DOMAINS.map((item) => (
                       <option key={item} value={item}>
@@ -727,7 +743,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                     type="submit"
                     disabled={!canSubmit}
                     aria-label={isVerifying ? t.intake.verifyingButton : t.intake.verifyButton}
-                    className="inline-flex items-center justify-center gap-1.5 h-10 px-4 sm:h-9 sm:px-4 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] disabled:bg-[#DCE3EF] disabled:text-[#76859E] disabled:cursor-not-allowed shadow-[0_6px_18px_-6px_rgba(234,88,12,0.7)] disabled:shadow-none transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 h-10 px-4 sm:h-9 sm:px-4 rounded-xl text-xs font-semibold text-white bg-[#EA580C] hover:bg-[#C2410C] disabled:bg-[#DCE3EF] disabled:text-[#55657E] disabled:cursor-not-allowed shadow-[0_6px_18px_-6px_rgba(234,88,12,0.7)] disabled:shadow-none transition-colors whitespace-nowrap shrink-0"
                   >
                     {isVerifying ? (
                       <>
@@ -769,6 +785,26 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                 {inputText.length > 0 && <span>{inputText.length} / 4000</span>}
                 <span className="hidden sm:inline font-sans">{t.intake.shortcutHint}</span>
               </div>
+            </div>
+
+            {/* Education Sample Claims for Quick Testing */}
+            <div className="mt-4 px-2 flex flex-wrap items-center justify-center gap-2 text-xs text-white/80">
+              <span className="text-white/60 font-medium">{t.intake.tryLabel}</span>
+              {secondary.educationSamples.map((sample) => (
+                <button
+                  key={sample.label}
+                  type="button"
+                  disabled={isVerifying}
+                  onClick={() => {
+                    setInputText(sample.text);
+                    if (errorMessage) onDismissError();
+                    textareaRef.current?.focus();
+                  }}
+                  className="px-2.5 py-1 rounded border border-white/20 bg-white/5 hover:bg-white/15 hover:border-white/35 text-white/90 transition-colors disabled:opacity-45"
+                >
+                  {sample.label}
+                </button>
+              ))}
             </div>
 
             {/* Live Submissions Paused Banner (Controlled from Admin Console) */}
@@ -871,7 +907,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                         ? "text-[#0F6A3C]"
                         : active
                         ? "text-[#0F172A] font-semibold"
-                        : "text-[#76859E]"
+                        : "text-[#55657E]"
                     }`}
                   >
                     <span
@@ -897,31 +933,50 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
 
       {/* Full-Width Operational Registry Summary Strip */}
       <section aria-label="Archive summary" className="max-w-7xl mx-auto px-6">
-        <div className="esanad-card rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#DCE3EF]">
+        <div className="esanad-card rounded-lg grid grid-cols-2 lg:grid-cols-4 overflow-hidden">
           <div className="p-6">
             <p className="text-xs font-medium text-[#4C5B73]">{t.intake.stats.publishedDossiers}</p>
             <p className="mt-1.5 font-mono text-3xl font-semibold text-[#1436A0] tabular-nums">
-              {dossiers.length}
+              {publicDossiers.length}
             </p>
           </div>
-          <div className="p-6">
+          <div className="p-6 border-s border-[#DCE3EF]">
             <p className="text-xs font-medium text-[#4C5B73]">{t.intake.stats.humanCertified}</p>
             <p className="mt-1.5 font-mono text-3xl font-semibold text-[#0F6A3C] tabular-nums">
               {certifiedCount}
             </p>
           </div>
-          <div className="p-6">
+          <div className="p-6 border-t border-[#DCE3EF] lg:border-t-0 lg:border-s">
             <p className="text-xs font-medium text-[#4C5B73]">{t.intake.stats.inReview}</p>
             <p className="mt-1.5 font-mono text-3xl font-semibold text-[#EA580C] tabular-nums">
               {pendingCount}
             </p>
           </div>
-          <div className="p-6">
+          <div className="p-6 border-t border-s border-[#DCE3EF] lg:border-t-0">
             <p className="text-xs font-medium text-[#4C5B73]">{t.intake.stats.standardLabel}</p>
             <p className="mt-1.5 font-serif text-2xl font-semibold text-[#0B1E59]">
               {t.intake.stats.standardValue}
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* 3-Step Verification Process */}
+      <section aria-label="How ESANAD Check works" className="max-w-7xl mx-auto px-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 border border-[#DCE3EF] rounded-lg bg-white divide-y md:divide-y-0 md:divide-x rtl:md:divide-x-reverse divide-[#DCE3EF]">
+          {secondary.howItWorks.map((item) => (
+            <div key={item.step} className="p-6 space-y-2">
+              <p className="font-mono text-xs font-semibold text-[#EA580C] tabular-nums">
+                {item.step}
+              </p>
+              <h2 className="font-serif text-xl font-semibold text-[#0B1E59]">
+                {item.title}
+              </h2>
+              <p className="text-sm text-[#4C5B73] leading-relaxed">
+                {item.body}
+              </p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -946,7 +1001,28 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
           </button>
         </div>
 
-        {recentDossiers.length === 0 ? (
+        {isLoading && recentDossiers.length === 0 ? (
+          <div
+            aria-busy="true"
+            aria-label="Loading recent reports"
+            className="grid grid-cols-1 md:grid-cols-3 gap-6"
+          >
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="esanad-card rounded-lg p-6 space-y-4 animate-pulse">
+                <div className="h-3 w-36 rounded bg-[#EDF1F8]" />
+                <div className="h-4 w-44 rounded bg-[#DCE3EF]" />
+                <div className="space-y-2">
+                  <div className="h-5 w-full rounded bg-[#DCE3EF]" />
+                  <div className="h-5 w-4/5 rounded bg-[#DCE3EF]" />
+                </div>
+                <div className="space-y-1.5 pt-2">
+                  <div className="h-3 w-full rounded bg-[#EDF1F8]" />
+                  <div className="h-3 w-5/6 rounded bg-[#EDF1F8]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : recentDossiers.length === 0 ? (
           <div className="esanad-card rounded-lg p-10 text-center space-y-2.5">
             <ShieldCheck className="w-7 h-7 text-[#1436A0] mx-auto" />
             <p className="font-serif text-2xl font-semibold text-[#0B1E59]">
@@ -954,7 +1030,7 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
             </p>
             <p className="text-sm text-[#4C5B73] max-w-lg mx-auto leading-relaxed">
               No claims have been published yet. Submit any text claim, link, image, video, or
-              audio recording above to generate the first live verification dossier.
+              audio recording above to generate the first live fact-check report.
             </p>
           </div>
         ) : (
@@ -970,6 +1046,12 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4C5B73] font-mono tabular-nums">
                       <span className="text-[#1436A0] font-medium">{dossier.accessionNumber}</span>
+                      {dossier.featured && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-sans font-semibold text-[#EA580C]">Featured</span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span className="font-sans">{t.domains[dossier.category] ?? dossier.category}</span>
                       {dossier.detectedInputType && (

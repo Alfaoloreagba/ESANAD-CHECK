@@ -29,7 +29,9 @@ service cloud.firestore {
     }
 
     function isBootstrappedSuperAdmin() {
-      return isVerified() && request.auth.token.email == 'esanadmedia@gmail.com';
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'esanadmedia@gmail.com';
     }
 
     function hasAdminDoc() {
@@ -115,8 +117,8 @@ service cloud.firestore {
           'extractedEvidence', 'headline', 'category', 'verdictGrade',
           'verdictLabel', 'confidenceScore', 'journalisticVerdict',
           'provenanceAssessment', 'claimBreakdown', 'urlValidation',
-          'executiveSummary', 'reviewStatus', 'matnAnalysis', 'isnadChain',
-          'sourceAssessments', 'evidenceCrossChecks', 'defectsIdentified',
+          'educationContext', 'executiveSummary', 'reviewStatus', 'matnAnalysis',
+          'isnadChain', 'sourceAssessments', 'evidenceCrossChecks', 'defectsIdentified',
           'humanReviewQuestions', 'groundedCitations', 'humanReview',
           'auditTrail', 'createdAt', 'updatedAt'
         ])
@@ -131,7 +133,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'detectedInputType', 32)
         && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 300
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
-        && data.verdictGrade in ['sahih', 'hasan', 'daif', 'mawdu', 'muallaq']
+        && data.verdictGrade in ['sahih', 'hasan', 'daif', 'mawdu']
         && data.verdictLabel is string && data.verdictLabel.size() >= 1 && data.verdictLabel.size() <= 160
         && data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100
         && data.executiveSummary is string && data.executiveSummary.size() <= 4000
@@ -150,6 +152,7 @@ service cloud.firestore {
         && (!('submittedUrls' in data) || (data.submittedUrls is list && data.submittedUrls.size() <= 8 && (data.submittedUrls.size() == 0 || data.submittedUrls[0] is string)))
         && (!('submittedAttachments' in data) || (data.submittedAttachments is list && data.submittedAttachments.size() <= 5))
         && (!('claimBreakdown' in data) || (data.claimBreakdown is list && data.claimBreakdown.size() <= 20))
+        && (!('educationContext' in data) || data.educationContext is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

@@ -16,6 +16,7 @@ import { useLanguage } from "../i18n/LanguageContext";
 interface HumanReviewDeskProps {
   dossiers: VerificationDossier[];
   editors: PublicEditorProfile[];
+  isLoading?: boolean;
   onSelectDossier: (dossierId: string) => void;
   onSaveHumanReview: (payload: {
     dossierId: string;
@@ -35,6 +36,7 @@ interface HumanReviewDeskProps {
 export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
   dossiers,
   editors,
+  isLoading = false,
   onSelectDossier,
   onSaveHumanReview,
   onOpenAuth,
@@ -114,8 +116,31 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
               </span>
             </div>
 
-            {pendingQueue.length === 0 ? (
-              <div className="bg-white border border-[#DCE3EF] p-8 text-center space-y-2">
+            {isLoading && dossiers.length === 0 ? (
+              <div
+                aria-busy="true"
+                aria-label="Loading review queue"
+                className="space-y-4"
+              >
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className="esanad-card rounded-lg border-t-[3px] border-t-[#1436A0] p-6 space-y-4 animate-pulse"
+                  >
+                    <div className="flex justify-between gap-2">
+                      <div className="h-3 w-48 rounded bg-[#EDF1F8]" />
+                      <div className="h-3 w-24 rounded bg-[#DCE3EF]" />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="h-3.5 w-44 rounded bg-[#EDF1F8]" />
+                      <div className="h-6 w-3/4 rounded bg-[#DCE3EF]" />
+                      <div className="h-3.5 w-full rounded bg-[#EDF1F8]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : pendingQueue.length === 0 ? (
+              <div className="bg-white border border-[#DCE3EF] rounded-lg p-8 text-center space-y-2">
                 <CheckCircle2 className="w-7 h-7 text-[#0F6A3C] mx-auto" />
                 <p className="font-serif text-xl text-[#0F172A]">
                   {t.review.queueClearTitle}
@@ -200,7 +225,7 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
                             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-[#EDF1F8] rounded-md hover:bg-[#E1E8F4] transition-colors whitespace-nowrap shrink-0"
                           >
                             <Lock className="w-3.5 h-3.5" />
-                            <span>{user ? "Staff Role Required" : "Editor Sign In"}</span>
+                            <span>{user ? "Staff Role Required" : "Sign In"}</span>
                           </button>
                         )}
                       </div>
@@ -223,8 +248,8 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
             </div>
 
             {completedLedger.length === 0 ? (
-              <div className="bg-white border border-[#DCE3EF] p-8 text-center text-xs text-[#4C5B73]">
-                No human-certified or amended dossiers have been signed off yet.
+              <div className="bg-white border border-[#DCE3EF] rounded-lg p-8 text-center text-xs text-[#4C5B73]">
+                No reports have been certified yet.
               </div>
             ) : (
               <div className="bg-white border border-[#DCE3EF] divide-y divide-[#DCE3EF]">
@@ -306,7 +331,19 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
             </div>
 
             <div className="space-y-5">
-              {editors.length === 0 ? (
+              {isLoading && editors.length === 0 ? (
+                <div aria-busy="true" className="space-y-4 animate-pulse">
+                  {[0, 1].map((idx) => (
+                    <div key={idx} className="flex items-center gap-4">
+                      <div className="w-14 h-14 rounded-md bg-white/10 shrink-0" />
+                      <div className="space-y-2 flex-1">
+                        <div className="h-3.5 w-32 rounded bg-white/15" />
+                        <div className="h-3 w-24 rounded bg-white/10" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : editors.length === 0 ? (
                 <div className="space-y-3 text-xs text-white/75 leading-relaxed">
                   <p>
                     No editorial board profiles are registered yet. Appointed editors and
@@ -318,7 +355,7 @@ export const HumanReviewDesk: React.FC<HumanReviewDeskProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition-colors"
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-[#FB923C]" />
-                    <span>{user ? "Open Admin Console" : "Editorial Sign In"}</span>
+                    <span>{user ? "Open Admin Console" : "Sign In"}</span>
                   </button>
                 </div>
               ) : (

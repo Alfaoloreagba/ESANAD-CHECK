@@ -1,4 +1,4 @@
-export type VerdictGrade = "sahih" | "hasan" | "daif" | "mawdu" | "muallaq";
+export type VerdictGrade = "sahih" | "hasan" | "daif" | "mawdu";
 
 export type JournalisticRating =
   | "true"
@@ -214,6 +214,14 @@ export interface GroundedWebCitation {
   title?: string;
 }
 
+export interface EducationContext {
+  academicSession?: string;
+  officialPortalUrl?: string;
+  scamRiskLevel: "none" | "low" | "moderate" | "high";
+  redFlags: string[];
+  studentSafetyAdvice?: string;
+}
+
 export interface VerificationDossier {
   id: string;
   accessionNumber: string;
@@ -233,6 +241,7 @@ export interface VerificationDossier {
   provenanceAssessment?: ProvenanceAssessment;
   claimBreakdown?: ClaimProposition[];
   urlValidation?: UrlValidationSummary;
+  educationContext?: EducationContext;
   executiveSummary: string;
   matnAnalysis: MatnAnalysis;
   isnadChain: IsnadLink[];
@@ -249,7 +258,16 @@ export interface VerificationDossier {
   auditTrail: AuditLogEntry[];
 }
 
-export type AppView = "verify" | "archive" | "review" | "methodology" | "admin";
+export type AppView =
+  | "verify"
+  | "archive"
+  | "review"
+  | "methodology"
+  | "admin"
+  | "privacy"
+  | "terms"
+  | "corrections"
+  | "transparency";
 
 export type UserRole = "member" | "editor" | "admin" | "super_admin";
 

@@ -11,6 +11,7 @@ import { useAuth } from "../auth/AuthContext";
 import {
   deriveJournalisticVerdict,
   JOURNALISTIC_RATING_META,
+  VERIFICATION_CHECKLIST_ITEMS,
   VERDICT_META,
 } from "../utils/verdictMeta";
 
@@ -99,7 +100,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
       const completedCount = Object.values(checklist).filter(Boolean).length;
       if (completedCount < 3) {
         setValidationError(
-          "To certify or amend and publish a dossier as Human Certified, confirm at least 3 of the 4 primary verification checklist controls."
+          "Confirm at least 3 of the 4 checklist items before certifying this report."
         );
         return;
       }
@@ -129,7 +130,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
             HUMAN EDITORIAL GOVERNANCE · {dossier.accessionNumber}
           </p>
           <h3 className="mt-1 font-serif text-2xl font-semibold text-[#0B1E59]">
-            Editorial Review &amp; Accountability Sign-Off
+            Review &amp; Sign Off
           </h3>
         </div>
         <button
@@ -187,31 +188,14 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
           </div>
         </div>
 
-        {/* 4-Point Primary Source Audit Checklist */}
+        {/* 4-Point Primary Source Checklist */}
         <fieldset className="space-y-2.5 pt-4 border-t border-[#DCE3EF]">
           <legend className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
             <CheckSquare className="w-3.5 h-3.5 text-[#1436A0]" />
-            <span>Human Verification Checklist</span>
+            <span>Verification Checklist</span>
           </legend>
 
-          {[
-            {
-              key: "primarySourceInspected" as const,
-              label: "Primary origin (Asl) or archival absence directly inspected",
-            },
-            {
-              key: "chainGapsConfirmed" as const,
-              label: "Transmission links and chain ruptures (Inqita') independently confirmed",
-            },
-            {
-              key: "sourceIndependenceAudited" as const,
-              label: "Cited authorities audited for independence and conflict of interest",
-            },
-            {
-              key: "verbatimQuotesVerified" as const,
-              label: "Direct quotes, dates, and statistical figures matched against source records",
-            },
-          ].map((item) => (
+          {VERIFICATION_CHECKLIST_ITEMS.map((item) => (
             <label
               key={item.key}
               className="flex items-start gap-3 p-2.5 bg-[#F6F8FC] border border-[#DCE3EF]/80 rounded-md cursor-pointer hover:border-[#BCC7DC] transition-colors"
@@ -222,7 +206,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
                 onChange={() => toggleCheck(item.key)}
                 className="mt-0.5 h-4 w-4 accent-[#1436A0] rounded"
               />
-              <span className="text-xs text-[#0F172A] leading-relaxed">{item.label}</span>
+              <span className="text-xs text-[#0F172A] leading-relaxed">{item.detail}</span>
             </label>
           ))}
         </fieldset>
@@ -242,11 +226,14 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
               }}
               className="w-full px-3 py-2 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md text-[#0F172A] focus:bg-white focus:border-[#1436A0] focus:outline-none"
             >
-              <option value="certified">Certify &amp; Publish to Archive</option>
-              <option value="amended">Amend Verdict &amp; Certify</option>
-              <option value="in_peer_review">Escalate to Secondary Peer Review</option>
-              <option value="pending_review">Hold in Review Queue</option>
+              <option value="certified">Certify &amp; Publish</option>
+              <option value="amended">Amend &amp; Certify</option>
+              <option value="in_peer_review">Send to Peer Review</option>
+              <option value="pending_review">Keep in Review Queue</option>
             </select>
+            <p className="mt-1 text-[11px] text-[#55657E]">
+              Changing either verdict automatically saves as Amended.
+            </p>
           </div>
 
           <div>
@@ -287,31 +274,31 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
         </div>
 
         {isVerdictChanged && (
-          <p className="text-xs text-[#1436A0] bg-[#1436A0]/[0.05] border border-[#1436A0]/20 px-3.5 py-2.5">
-            Verdict override active:{" "}
+          <p className="text-xs text-[#1436A0] bg-[#1436A0]/[0.05] border border-[#1436A0]/20 rounded-md px-3.5 py-2.5">
+            Override active —{" "}
             {newJournalisticRating !== currentJournalistic.rating && (
               <>
-                factual rating{" "}
+                Fact-check verdict:{" "}
                 <strong>{currentJournalistic.label}</strong> →{" "}
                 <strong>{JOURNALISTIC_RATING_META[newJournalisticRating].label}</strong>
-                {newVerdictGrade !== dossier.verdictGrade ? "; " : ". "}
+                {newVerdictGrade !== dossier.verdictGrade ? ". " : ". "}
               </>
             )}
             {newVerdictGrade !== dossier.verdictGrade && (
               <>
-                provenance grade{" "}
+                Source-chain grade:{" "}
                 <strong>{VERDICT_META[dossier.verdictGrade].fullLabel}</strong> →{" "}
                 <strong>{VERDICT_META[newVerdictGrade].fullLabel}</strong>.{" "}
               </>
             )}
-            The original AI assessment remains transparently logged in the public audit trail.
+            The original AI result stays saved in the public history.
           </p>
         )}
 
-        {/* Mandatory Editorial Rationale */}
+        {/* Mandatory Editorial Note */}
         <div>
           <label htmlFor="editorial-notes" className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-            Signed Editorial Rationale (Published in Public Audit Trail)
+            Editorial Note (shown publicly)
           </label>
           <textarea
             id="editorial-notes"
@@ -322,7 +309,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
               if (validationError) setValidationError(null);
             }}
             placeholder="Document which primary records you inspected, why you concur with or amend the AI grade, and any caveats for readers..."
-            className="w-full px-3.5 py-2.5 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md text-[#0F172A] placeholder:text-[#76859E] focus:bg-white focus:border-[#1436A0] focus:outline-none"
+            className="w-full px-3.5 py-2.5 text-sm bg-[#F6F8FC] border border-[#DCE3EF] rounded-md text-[#0F172A] placeholder:text-[#55657E] focus:bg-white focus:border-[#1436A0] focus:outline-none"
           />
         </div>
 
@@ -345,7 +332,7 @@ export const EditorialSignOffPanel: React.FC<EditorialSignOffPanelProps> = ({
             className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#EA580C] rounded-md hover:bg-[#C2410C] shadow-[0_6px_14px_-6px_rgba(234,88,12,0.65)] transition-colors whitespace-nowrap shrink-0"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Record Signed Decision</span>
+            <span>Save Decision</span>
           </button>
         </div>
       </form>

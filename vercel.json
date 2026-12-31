@@ -7,6 +7,13 @@
       "maxDuration": 180
     }
   },
+  "redirects": [
+    {
+      "source": "/report/:id([a-zA-Z0-9_-]{3,40})",
+      "destination": "/?view=verify&dossier=:id",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api(?:/|$)|src/|assets/|slides\\.html|.*\\.[a-zA-Z0-9]+$).*)",
