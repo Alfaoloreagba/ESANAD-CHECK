@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { SUPPORTED_LANGUAGES } from "../i18n/languages";
 import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
+import { PWAInstallButton } from "./PWAInstallControl";
 
 interface TopBarProps {
   activeView: AppView;
@@ -347,6 +348,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {t.nav.submitClaim}
             </button>
+            <PWAInstallButton
+              variant="mobile"
+              onClickComplete={() => setMobileMenuOpen(false)}
+            />
           </div>
         </div>
       )}

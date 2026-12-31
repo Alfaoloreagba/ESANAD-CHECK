@@ -45,6 +45,11 @@ import { MethodologyView } from "./components/MethodologyView";
 import { AdminConsoleView } from "./components/AdminConsoleView";
 import { AuthModal } from "./components/AuthModal";
 import { PolicyPageView } from "./components/PolicyPageView";
+import {
+  OfflineIndicator,
+  PWAInstallBanner,
+  PWAInstallButton,
+} from "./components/PWAInstallControl";
 import { useLanguage } from "./i18n/LanguageContext";
 import { SECONDARY_LABELS } from "./i18n/secondaryLabels";
 
@@ -1334,9 +1339,12 @@ export function App() {
             >
               {secondary.footer.transparency}
             </button>
+            <PWAInstallButton variant="footer" />
           </div>
         </div>
       </footer>
+      <PWAInstallBanner />
+      <OfflineIndicator />
     </div>
   );
 }
