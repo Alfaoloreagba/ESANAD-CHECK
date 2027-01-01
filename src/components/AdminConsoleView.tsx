@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  Flag,
   Loader2,
   LogOut,
   MailCheck,
@@ -22,10 +24,13 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import type {
   AdminAuditLogEntry,
   AdminRoleRecord,
   AppUserProfile,
+  CorrectionRequestRecord,
+  CorrectionRequestStatus,
   SiteSettings,
   VerificationDossier,
 } from "../types/esanad";
@@ -34,19 +39,23 @@ import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 import {
   assignStaffRole,
+  deleteCorrectionRequest,
   deleteDossierRecord,
-  fetchAdminLogs,
+  fetchAdminLogsPage,
   fetchAllAdminsForAdmin,
-  fetchAllUsersForAdmin,
+  fetchCorrectionRequestsPage,
+  fetchUsersPage,
   migrateLegacyDossierLabels,
   moderateDossier,
   revokeStaffRole,
   saveSiteSettings,
+  updateCorrectionRequestStatus,
   type LegacyMigrationResult,
 } from "../lib/firestoreService";
 import {
   formatShortDate,
   formatTimestamp,
+  isSafeHttpUrl,
   REVIEW_STATUS_META,
   ROLE_LABELS,
   VERDICT_META,
@@ -54,11 +63,14 @@ import {
 import { downloadTextFile } from "../utils/reportExport";
 import { AuthPanel } from "./AuthModal";
 
-type AdminTab = "overview" | "dossiers" | "team" | "settings" | "audit";
+type AdminTab = "overview" | "dossiers" | "corrections" | "team" | "settings" | "audit";
 
 interface AdminConsoleViewProps {
   dossiers: VerificationDossier[];
   siteSettings: SiteSettings;
+  hasMoreDossiers?: boolean;
+  loadingMoreDossiers?: boolean;
+  onLoadMoreDossiers?: () => Promise<void> | void;
   onRefreshData: () => Promise<void>;
   onSelectDossier: (dossierId: string) => void;
   onSiteSettingsSaved: (next: SiteSettings) => void;
@@ -67,6 +79,9 @@ interface AdminConsoleViewProps {
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   dossiers,
   siteSettings,
+  hasMoreDossiers = false,
+  loadingMoreDossiers = false,
+  onLoadMoreDossiers,
   onRefreshData,
   onSelectDossier,
   onSiteSettingsSaved,
@@ -96,8 +111,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const [usersList, setUsersList] = useState<AppUserProfile[]>([]);
+  const [usersCursor, setUsersCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreUsers, setHasMoreUsers] = useState(false);
+  const [loadingMoreUsers, setLoadingMoreUsers] = useState(false);
+  const [correctionsList, setCorrectionsList] = useState<CorrectionRequestRecord[]>([]);
+  const [correctionsCursor, setCorrectionsCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreCorrections, setHasMoreCorrections] = useState(false);
+  const [loadingMoreCorrections, setLoadingMoreCorrections] = useState(false);
+  const [correctionFilter, setCorrectionFilter] = useState<"all" | CorrectionRequestStatus>("all");
+  const [editorialNoteDrafts, setEditorialNoteDrafts] = useState<Record<string, string>>({});
+  const [confirmDeleteCorrectionId, setConfirmDeleteCorrectionId] = useState<string | null>(null);
   const [adminsList, setAdminsList] = useState<AdminRoleRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
+  const [auditCursor, setAuditCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreAuditLogs, setHasMoreAuditLogs] = useState(false);
+  const [loadingMoreAuditLogs, setLoadingMoreAuditLogs] = useState(false);
   const [loadingAdminData, setLoadingAdminData] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -127,12 +155,26 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     if (!isEditorialStaff) return;
     setLoadingAdminData(true);
     try {
-      const promises: Promise<void>[] = [];
+      const promises: Promise<void>[] = [
+        fetchCorrectionRequestsPage(30).then((page) => {
+          setCorrectionsList(page.items);
+          setCorrectionsCursor(page.lastDoc);
+          setHasMoreCorrections(page.hasMore);
+        }),
+      ];
       if (isAdmin) {
         promises.push(
-          fetchAllUsersForAdmin().then(setUsersList),
+          fetchUsersPage(30).then((page) => {
+            setUsersList(page.items);
+            setUsersCursor(page.lastDoc);
+            setHasMoreUsers(page.hasMore);
+          }),
           fetchAllAdminsForAdmin().then(setAdminsList),
-          fetchAdminLogs().then(setAuditLogs)
+          fetchAdminLogsPage(40).then((page) => {
+            setAuditLogs(page.items);
+            setAuditCursor(page.lastDoc);
+            setHasMoreAuditLogs(page.hasMore);
+          })
         );
       }
       await Promise.all(promises);
@@ -146,11 +188,156 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   }, [isEditorialStaff, isAdmin]);
 
+  const handleLoadMoreAuditLogs = async () => {
+    if (!hasMoreAuditLogs || loadingMoreAuditLogs || !auditCursor) return;
+    setLoadingMoreAuditLogs(true);
+    try {
+      const page = await fetchAdminLogsPage(40, auditCursor);
+      setAuditCursor(page.lastDoc);
+      setHasMoreAuditLogs(page.hasMore);
+      setAuditLogs((prev) => {
+        const seen = new Set(prev.map((a) => a.id));
+        return [...prev, ...page.items.filter((a) => !seen.has(a.id))];
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not load more audit events.",
+      });
+    } finally {
+      setLoadingMoreAuditLogs(false);
+    }
+  };
+
+  const handleLoadMoreUsers = async () => {
+    if (!hasMoreUsers || loadingMoreUsers || !usersCursor) return;
+    setLoadingMoreUsers(true);
+    try {
+      const page = await fetchUsersPage(30, usersCursor);
+      setUsersCursor(page.lastDoc);
+      setHasMoreUsers(page.hasMore);
+      setUsersList((prev) => {
+        const seen = new Set(prev.map((u) => u.uid));
+        return [...prev, ...page.items.filter((u) => !seen.has(u.uid))];
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not load more users.",
+      });
+    } finally {
+      setLoadingMoreUsers(false);
+    }
+  };
+
+  const handleLoadMoreCorrections = async () => {
+    if (!hasMoreCorrections || loadingMoreCorrections || !correctionsCursor) return;
+    setLoadingMoreCorrections(true);
+    try {
+      const page = await fetchCorrectionRequestsPage(30, correctionsCursor);
+      setCorrectionsCursor(page.lastDoc);
+      setHasMoreCorrections(page.hasMore);
+      setCorrectionsList((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        return [...prev, ...page.items.filter((c) => !seen.has(c.id))];
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not load more submissions.",
+      });
+    } finally {
+      setLoadingMoreCorrections(false);
+    }
+  };
+
+  const handleUpdateCorrectionStatus = async (
+    req: CorrectionRequestRecord,
+    nextStatus: CorrectionRequestStatus
+  ) => {
+    if (!user) return;
+    setActionBusyId(req.id);
+    setFeedback(null);
+    const note = (editorialNoteDrafts[req.id] ?? req.editorialNote ?? "").trim();
+    try {
+      await updateCorrectionRequestStatus(
+        req.id,
+        nextStatus,
+        note,
+        user.uid,
+        profile?.displayName || user.email || "Editor"
+      );
+      setCorrectionsList((prev) =>
+        prev.map((item) =>
+          item.id === req.id
+            ? {
+                ...item,
+                status: nextStatus,
+                editorialNote: note,
+                reviewedByName: profile?.displayName || user.email || "Editor",
+                updatedAt: new Date().toISOString(),
+              }
+            : item
+        )
+      );
+      if (isAdmin) {
+        void fetchAdminLogsPage(40)
+          .then((page) => {
+            setAuditLogs(page.items);
+            setAuditCursor(page.lastDoc);
+            setHasMoreAuditLogs(page.hasMore);
+          })
+          .catch(() => undefined);
+      }
+      setFeedback({
+        kind: "ok",
+        text: `Marked submission ${req.id} as ${nextStatus}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not update correction status.",
+      });
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDeleteCorrection = async (req: CorrectionRequestRecord) => {
+    if (!user || !isAdmin) return;
+    setActionBusyId(req.id);
+    setFeedback(null);
+    try {
+      await deleteCorrectionRequest(
+        req.id,
+        user.uid,
+        profile?.displayName || user.email || "Admin"
+      );
+      setCorrectionsList((prev) => prev.filter((item) => item.id !== req.id));
+      setConfirmDeleteCorrectionId(null);
+      void fetchAdminLogsPage(40)
+        .then((page) => {
+          setAuditLogs(page.items);
+          setAuditCursor(page.lastDoc);
+          setHasMoreAuditLogs(page.hasMore);
+        })
+        .catch(() => undefined);
+      setFeedback({ kind: "ok", text: `Removed submission ${req.id}.` });
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not delete submission.",
+      });
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
   useEffect(() => {
-    if (isEditorialStaff && isAdmin) {
+    if (isEditorialStaff) {
       void loadAdminExtras();
     }
-  }, [isEditorialStaff, isAdmin, loadAdminExtras]);
+  }, [isEditorialStaff, loadAdminExtras]);
 
   const stats = useMemo(() => {
     const total = dossiers.length;
@@ -193,6 +380,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       );
     });
   }, [dossiers, searchTerm, visibilityFilter, statusFilter]);
+
+  const pendingCorrectionsCount = useMemo(
+    () => correctionsList.filter((c) => c.status === "pending").length,
+    [correctionsList]
+  );
+
+  const filteredCorrections = useMemo(
+    () =>
+      correctionFilter === "all"
+        ? correctionsList
+        : correctionsList.filter((c) => c.status === correctionFilter),
+    [correctionsList, correctionFilter]
+  );
 
   const handleToggleVisibility = async (d: VerificationDossier) => {
     if (!user) return;
@@ -658,9 +858,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     );
   }
 
-  const tabs: Array<{ id: AdminTab; label: string; icon: React.ReactNode; adminOnly?: boolean }> = [
+  const tabs: Array<{
+    id: AdminTab;
+    label: string;
+    icon: React.ReactNode;
+    adminOnly?: boolean;
+    badge?: number;
+  }> = [
     { id: "overview", label: adminTabLabels.overview, icon: <BarChart3 className="w-4 h-4" /> },
     { id: "dossiers", label: adminTabLabels.dossiers, icon: <ClipboardList className="w-4 h-4" /> },
+    {
+      id: "corrections",
+      label: adminTabLabels.corrections,
+      icon: <Flag className="w-4 h-4" />,
+      badge: pendingCorrectionsCount,
+    },
     { id: "team", label: adminTabLabels.team, icon: <Users className="w-4 h-4" />, adminOnly: true },
     { id: "settings", label: adminTabLabels.settings, icon: <Settings className="w-4 h-4" />, adminOnly: true },
     { id: "audit", label: adminTabLabels.audit, icon: <ShieldCheck className="w-4 h-4" />, adminOnly: true },
@@ -727,6 +939,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {typeof tab.badge === "number" && tab.badge > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-full tabular-nums ${
+                    active ? "bg-[#EA580C] text-white" : "bg-[#FFF4EC] text-[#EA580C]"
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
             </button>
           );
         })}
@@ -1017,6 +1238,247 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </tbody>
             </table>
           </div>
+          {hasMoreDossiers && onLoadMoreDossiers && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingMoreDossiers}
+                onClick={() => void onLoadMoreDossiers()}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-white border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] disabled:opacity-60"
+              >
+                {loadingMoreDossiers && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{loadingMoreDossiers ? "Loading older reports…" : "Load Older Reports"}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: CORRECTIONS & RUMOR TIPS QUEUE */}
+      {activeTab === "corrections" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#DCE3EF] rounded-lg p-4">
+            <div
+              role="group"
+              aria-label="Filter correction requests by status"
+              className="inline-flex flex-wrap gap-1 p-1 bg-[#EDF1F8] rounded-md"
+            >
+              {(["all", "pending", "reviewing", "resolved", "dismissed"] as const).map((status) => {
+                const active = correctionFilter === status;
+                const count =
+                  status === "all"
+                    ? correctionsList.length
+                    : correctionsList.filter((c) => c.status === status).length;
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setCorrectionFilter(status)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded capitalize transition-colors ${
+                      active
+                        ? "bg-[#1436A0] text-white"
+                        : "text-[#4C5B73] hover:text-[#0F172A]"
+                    }`}
+                  >
+                    {status} ({count})
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs font-mono text-[#4C5B73] tabular-nums">
+              {pendingCorrectionsCount} pending editorial review
+            </span>
+          </div>
+
+          {filteredCorrections.length === 0 ? (
+            <div className="bg-white border border-[#DCE3EF] rounded-lg p-10 text-center text-xs text-[#4C5B73]">
+              No correction requests or rumor tips match this filter.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredCorrections.map((req) => {
+                const busy = actionBusyId === req.id;
+                const draftNote = editorialNoteDrafts[req.id] ?? req.editorialNote ?? "";
+                const typeBadge =
+                  req.type === "tip"
+                    ? { label: "Rumor Tip", cls: "bg-[#EFF6FF] text-[#1436A0]" }
+                    : req.type === "right_of_reply"
+                      ? { label: "Right of Reply", cls: "bg-[#FFFBEB] text-[#92400E]" }
+                      : { label: "Correction", cls: "bg-[#FFF4EC] text-[#C2410C]" };
+                const statusBadge =
+                  req.status === "resolved"
+                    ? "text-[#0F6A3C]"
+                    : req.status === "dismissed"
+                      ? "text-[#475569]"
+                      : req.status === "reviewing"
+                        ? "text-[#1436A0]"
+                        : "text-[#EA580C]";
+
+                return (
+                  <article
+                    key={req.id}
+                    className="bg-white border border-[#DCE3EF] rounded-lg p-5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                          <span className={`font-sans font-semibold px-2 py-0.5 rounded ${typeBadge.cls}`}>
+                            {typeBadge.label}
+                          </span>
+                          <span className={`font-semibold uppercase ${statusBadge}`}>
+                            {req.status}
+                          </span>
+                          <span className="text-[#55657E]">{req.id}</span>
+                          {req.createdAt && (
+                            <span className="text-[#55657E]">
+                              · {formatTimestamp(req.createdAt)}
+                            </span>
+                          )}
+                        </div>
+                        {(req.accessionNumber || req.headline) && (
+                          <div className="text-xs text-[#0F172A] flex flex-wrap items-center gap-2">
+                            {req.dossierId ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectDossier(req.dossierId!)}
+                                className="font-mono font-semibold text-[#1436A0] hover:underline"
+                              >
+                                {req.accessionNumber || req.dossierId}
+                              </button>
+                            ) : (
+                              <span className="font-mono font-semibold text-[#EA580C]">
+                                {req.accessionNumber}
+                              </span>
+                            )}
+                            {req.headline && (
+                              <span className="text-[#4C5B73] line-clamp-1">{req.headline}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {(req.submitterName || req.submitterContact) && (
+                        <div className="text-[11px] text-[#4C5B73] text-end">
+                          {req.submitterName && (
+                            <div className="font-semibold text-[#0F172A]">{req.submitterName}</div>
+                          )}
+                          {req.submitterContact && <div>{req.submitterContact}</div>}
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-sm text-[#0F172A] leading-relaxed whitespace-pre-wrap bg-[#F6F8FC] border border-[#EDF1F8] rounded-md p-3.5">
+                      {req.message}
+                    </p>
+
+                    {req.evidenceUrl && isSafeHttpUrl(req.evidenceUrl) && (
+                      <a
+                        href={req.evidenceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1436A0] hover:underline break-all"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>{req.evidenceUrl}</span>
+                      </a>
+                    )}
+
+                    <div className="space-y-2 pt-2 border-t border-[#EDF1F8]">
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        value={draftNote}
+                        onChange={(e) =>
+                          setEditorialNoteDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        placeholder="Add internal editorial note or resolution summary..."
+                        className="w-full h-9 px-3 text-xs bg-[#F6F8FC] border border-[#DCE3EF] rounded-md focus:bg-white focus:border-[#1436A0] focus:outline-none"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateCorrectionStatus(req, "reviewing")}
+                            className="px-3 py-1.5 text-xs font-semibold text-[#1436A0] bg-[#EFF6FF] border border-[#1436A0]/20 rounded hover:bg-[#DBEAFE] disabled:opacity-60"
+                          >
+                            Start Review
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateCorrectionStatus(req, "resolved")}
+                            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F6A3C] rounded hover:bg-[#0B532F] disabled:opacity-60"
+                          >
+                            Mark Resolved
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleUpdateCorrectionStatus(req, "dismissed")}
+                            className="px-3 py-1.5 text-xs font-semibold text-[#475569] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] disabled:opacity-60"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          {req.reviewedByName && (
+                            <span className="text-[11px] text-[#55657E]">
+                              Last updated by {req.reviewedByName}
+                            </span>
+                          )}
+                          {isAdmin &&
+                            (confirmDeleteCorrectionId === req.id ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteCorrection(req)}
+                                  className="px-2 py-1 text-[11px] font-semibold text-white bg-[#B91C1C] rounded"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCorrectionId(null)}
+                                  className="px-2 py-1 text-[11px] text-[#4C5B73]"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteCorrectionId(req.id)}
+                                title="Delete submission"
+                                className="p-1.5 rounded border border-[#DCE3EF] hover:bg-[#FEF2F2] text-[#B91C1C]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+              {hasMoreCorrections && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={loadingMoreCorrections}
+                    onClick={() => void handleLoadMoreCorrections()}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-white border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] disabled:opacity-60"
+                  >
+                    {loadingMoreCorrections && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{loadingMoreCorrections ? "Loading…" : "Load More Submissions"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1171,6 +1633,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 ))}
               </tbody>
             </table>
+            {hasMoreUsers && (
+              <div className="p-4 border-t border-[#EDF1F8] flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreUsers}
+                  onClick={() => void handleLoadMoreUsers()}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-[#F6F8FC] border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] disabled:opacity-60"
+                >
+                  {loadingMoreUsers && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{loadingMoreUsers ? "Loading users…" : "Load More Users"}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1298,6 +1773,27 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             />
           </div>
 
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[#0F172A]">
+              WhatsApp Tip Line Number{" "}
+              <span className="font-normal text-[#4C5B73]">(optional, international format)</span>
+            </label>
+            <input
+              type="tel"
+              maxLength={32}
+              value={settingsDraft.whatsappTipLine || ""}
+              onChange={(e) =>
+                setSettingsDraft((prev) => ({ ...prev, whatsappTipLine: e.target.value }))
+              }
+              placeholder="+234 801 234 5678"
+              className="w-full h-10 px-3 text-xs bg-[#F6F8FC] border border-[#DCE3EF] rounded-md"
+            />
+            <p className="text-[11px] text-[#55657E]">
+              When set, readers see a one-tap WhatsApp Tip Line button on the home intake screen
+              and Corrections &amp; Contact page to forward rumors directly.
+            </p>
+          </div>
+
           <button
             type="submit"
             disabled={actionBusyId === "settings"}
@@ -1406,6 +1902,19 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   <p className="text-[#4C5B73]">{log.details}</p>
                 </div>
               ))}
+            </div>
+          )}
+          {hasMoreAuditLogs && (
+            <div className="p-4 border-t border-[#EDF1F8] flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreAuditLogs}
+                onClick={() => void handleLoadMoreAuditLogs()}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#1436A0] bg-[#F6F8FC] border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] disabled:opacity-60"
+              >
+                {loadingMoreAuditLogs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{loadingMoreAuditLogs ? "Loading events…" : "Load More Audit Events"}</span>
+              </button>
             </div>
           )}
         </div>

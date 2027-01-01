@@ -9,15 +9,23 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import type {
   AdminAuditLogEntry,
   AdminRoleRecord,
   AppUserProfile,
+  CorrectionRequestRecord,
+  CorrectionRequestStatus,
+  CorrectionRequestType,
   PublicEditorProfile,
   ReviewStatus,
   SiteSettings,
@@ -26,6 +34,12 @@ import type {
   VerificationDossier,
 } from "../types/esanad";
 import { db, handleFirestoreError, OperationType } from "./firebase";
+
+export interface CursorPage<T> {
+  items: T[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
 
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = "esanadmedia@gmail.com";
 
@@ -38,6 +52,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   maintenanceNotice:
     "Public claim submissions are temporarily paused for scheduled editorial review.",
   editorialContactEmail: BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  whatsappTipLine: "",
 };
 
 function stripUndefined<T>(value: T): T {
@@ -462,6 +477,7 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
       editorialContactEmail: String(
         data.editorialContactEmail || BOOTSTRAPPED_SUPER_ADMIN_EMAIL
       ),
+      whatsappTipLine: typeof data.whatsappTipLine === "string" ? data.whatsappTipLine : "",
       updatedByUid: typeof data.updatedByUid === "string" ? data.updatedByUid : undefined,
       updatedAt: toIsoString(data.updatedAt),
     };
@@ -483,6 +499,7 @@ export async function saveSiteSettings(
     requireHumanApprovalForPublic: Boolean(settings.requireHumanApprovalForPublic),
     maintenanceNotice: settings.maintenanceNotice.slice(0, 400),
     editorialContactEmail: settings.editorialContactEmail.slice(0, 254),
+    whatsappTipLine: (settings.whatsappTipLine || "").replace(/[^0-9+\-\s()]/g, "").trim().slice(0, 32),
     updatedByUid: actorUid.slice(0, 128),
     updatedAt: serverTimestamp(),
   };
@@ -493,37 +510,66 @@ export async function saveSiteSettings(
       actorName,
       "Updated Site Settings",
       "settings/site",
-      `Submissions: ${payload.submissionsEnabled ? "ON" : "OFF"}; Require Approval: ${payload.requireHumanApprovalForPublic ? "ON" : "OFF"}; Announcement: ${payload.announcementEnabled ? "ON" : "OFF"}.`
+      `Submissions: ${payload.submissionsEnabled ? "ON" : "OFF"}; Require Approval: ${payload.requireHumanApprovalForPublic ? "ON" : "OFF"}; Announcement: ${payload.announcementEnabled ? "ON" : "OFF"}; WhatsApp Tip Line: ${payload.whatsappTipLine || "unset"}.`
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, "settings/site");
   }
 }
 
-export async function fetchPublicDossiers(): Promise<VerificationDossier[]> {
+export async function fetchPublicDossiersPage(
+  pageSize = 36,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<CursorPage<VerificationDossier>> {
   try {
-    const q = query(
-      collection(db, "dossiers"),
-      where("visibility", "==", "public"),
-      limit(100)
-    );
+    // Intentionally omits orderBy alongside where("visibility", "==", "public")
+    // so Firestore does not require an undeployed composite index.
+    const constraints = cursor
+      ? [where("visibility", "==", "public"), startAfter(cursor), limit(pageSize)]
+      : [where("visibility", "==", "public"), limit(pageSize)];
+    const q = query(collection(db, "dossiers"), ...constraints);
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => docToDossier(d.data(), d.id));
-    return items.sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
+    items.sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, "dossiers");
   }
 }
 
-export async function fetchAllDossiersForStaff(): Promise<VerificationDossier[]> {
+export async function fetchStaffDossiersPage(
+  pageSize = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<CursorPage<VerificationDossier>> {
   try {
-    const q = query(collection(db, "dossiers"), limit(200));
+    const constraints = cursor
+      ? [orderBy("createdAt", "desc"), startAfter(cursor), limit(pageSize)]
+      : [orderBy("createdAt", "desc"), limit(pageSize)];
+    const q = query(collection(db, "dossiers"), ...constraints);
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => docToDossier(d.data(), d.id));
-    return items.sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, "dossiers");
   }
+}
+
+export async function fetchPublicDossiers(): Promise<VerificationDossier[]> {
+  const page = await fetchPublicDossiersPage(100);
+  return page.items;
+}
+
+export async function fetchAllDossiersForStaff(): Promise<VerificationDossier[]> {
+  const page = await fetchStaffDossiersPage(100);
+  return page.items;
 }
 
 export async function fetchUserOwnDossiers(uid: string): Promise<VerificationDossier[]> {
@@ -682,11 +728,17 @@ export async function fetchPublicEditors(): Promise<PublicEditorProfile[]> {
   }
 }
 
-export async function fetchAllUsersForAdmin(): Promise<AppUserProfile[]> {
+export async function fetchUsersPage(
+  pageSize = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<CursorPage<AppUserProfile>> {
   try {
-    const q = query(collection(db, "users"), limit(150));
+    const constraints = cursor
+      ? [orderBy("createdAt", "desc"), startAfter(cursor), limit(pageSize)]
+      : [orderBy("createdAt", "desc"), limit(pageSize)];
+    const q = query(collection(db, "users"), ...constraints);
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
+    const items = snap.docs.map((d) => {
       const data = d.data();
       return {
         uid: d.id,
@@ -698,9 +750,19 @@ export async function fetchAllUsersForAdmin(): Promise<AppUserProfile[]> {
         updatedAt: toIsoString(data.updatedAt),
       };
     });
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, "users");
   }
+}
+
+export async function fetchAllUsersForAdmin(): Promise<AppUserProfile[]> {
+  const page = await fetchUsersPage(100);
+  return page.items;
 }
 
 export async function fetchAllAdminsForAdmin(): Promise<AdminRoleRecord[]> {
@@ -813,15 +875,17 @@ export async function revokeStaffRole(params: {
   }
 }
 
-export async function fetchAdminLogs(): Promise<AdminAuditLogEntry[]> {
+export async function fetchAdminLogsPage(
+  pageSize = 40,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<CursorPage<AdminAuditLogEntry>> {
   try {
-    const q = query(
-      collection(db, "adminLogs"),
-      orderBy("createdAt", "desc"),
-      limit(100)
-    );
+    const constraints = cursor
+      ? [orderBy("createdAt", "desc"), startAfter(cursor), limit(pageSize)]
+      : [orderBy("createdAt", "desc"), limit(pageSize)];
+    const q = query(collection(db, "adminLogs"), ...constraints);
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
+    const items = snap.docs.map((d) => {
       const data = d.data();
       return {
         id: d.id,
@@ -833,9 +897,19 @@ export async function fetchAdminLogs(): Promise<AdminAuditLogEntry[]> {
         createdAt: toIsoString(data.createdAt),
       };
     });
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, "adminLogs");
   }
+}
+
+export async function fetchAdminLogs(): Promise<AdminAuditLogEntry[]> {
+  const page = await fetchAdminLogsPage(100);
+  return page.items;
 }
 
 export interface LegacyMigrationResult {
@@ -874,74 +948,87 @@ export async function migrateLegacyDossierLabels(
   actorName: string
 ): Promise<LegacyMigrationResult> {
   try {
-    const q = query(collection(db, "dossiers"), limit(200));
-    const snap = await getDocs(q);
+    const batchSize = 100;
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+    let checked = 0;
     let updated = 0;
 
-    for (const snapDoc of snap.docs) {
-      const data = snapDoc.data() as Record<string, unknown>;
-      const patch: Record<string, unknown> = {};
+    while (true) {
+      const q: Query<DocumentData> = cursor
+        ? query(collection(db, "dossiers"), startAfter(cursor), limit(batchSize))
+        : query(collection(db, "dossiers"), limit(batchSize));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
 
-      const rawGrade = data.verdictGrade;
-      const nextGrade = normalizeLegacyVerdictGrade(rawGrade);
-      if (rawGrade !== nextGrade) {
-        patch.verdictGrade = nextGrade;
-      }
+      for (const snapDoc of snap.docs) {
+        checked += 1;
+        const data = snapDoc.data() as Record<string, unknown>;
+        const patch: Record<string, unknown> = {};
 
-      const canonicalLabel = CANONICAL_VERDICT_LABELS[nextGrade];
-      if (isLegacyVerdictLabel(data.verdictLabel) && data.verdictLabel !== canonicalLabel) {
-        patch.verdictLabel = canonicalLabel;
-      }
-
-      const prov = data.provenanceAssessment as Record<string, unknown> | undefined;
-      if (prov && typeof prov === "object") {
-        const nextProvGrade = normalizeLegacyVerdictGrade(prov.grade);
-        const nextProvLabel = CANONICAL_VERDICT_LABELS[nextProvGrade];
-        if (
-          prov.grade !== nextProvGrade ||
-          (isLegacyVerdictLabel(prov.label) && prov.label !== nextProvLabel)
-        ) {
-          patch.provenanceAssessment = stripUndefined({
-            ...prov,
-            grade: nextProvGrade,
-            label: nextProvLabel,
-          });
+        const rawGrade = data.verdictGrade;
+        const nextGrade = normalizeLegacyVerdictGrade(rawGrade);
+        if (rawGrade !== nextGrade) {
+          patch.verdictGrade = nextGrade;
         }
-      }
 
-      const hr = data.humanReview as Record<string, unknown> | undefined;
-      if (hr && typeof hr === "object" && hr.originalAiVerdict !== undefined) {
-        const nextOrig = normalizeLegacyVerdictGrade(hr.originalAiVerdict);
-        if (hr.originalAiVerdict !== nextOrig) {
-          patch.humanReview = stripUndefined({
-            ...hr,
-            originalAiVerdict: nextOrig,
-          });
+        const canonicalLabel = CANONICAL_VERDICT_LABELS[nextGrade];
+        if (isLegacyVerdictLabel(data.verdictLabel) && data.verdictLabel !== canonicalLabel) {
+          patch.verdictLabel = canonicalLabel;
         }
-      }
 
-      if (Array.isArray(data.auditTrail)) {
-        let trailChanged = false;
-        const nextTrail = data.auditTrail.map((entry) => {
-          if (!entry || typeof entry !== "object") return entry;
-          const e = entry as Record<string, unknown>;
-          const nextStep = normalizeLegacyVerdictGrade(e.verdictAtStep);
-          if (e.verdictAtStep !== nextStep) {
-            trailChanged = true;
-            return { ...e, verdictAtStep: nextStep };
+        const prov = data.provenanceAssessment as Record<string, unknown> | undefined;
+        if (prov && typeof prov === "object") {
+          const nextProvGrade = normalizeLegacyVerdictGrade(prov.grade);
+          const nextProvLabel = CANONICAL_VERDICT_LABELS[nextProvGrade];
+          if (
+            prov.grade !== nextProvGrade ||
+            (isLegacyVerdictLabel(prov.label) && prov.label !== nextProvLabel)
+          ) {
+            patch.provenanceAssessment = stripUndefined({
+              ...prov,
+              grade: nextProvGrade,
+              label: nextProvLabel,
+            });
           }
-          return e;
-        });
-        if (trailChanged) {
-          patch.auditTrail = nextTrail;
+        }
+
+        const hr = data.humanReview as Record<string, unknown> | undefined;
+        if (hr && typeof hr === "object" && hr.originalAiVerdict !== undefined) {
+          const nextOrig = normalizeLegacyVerdictGrade(hr.originalAiVerdict);
+          if (hr.originalAiVerdict !== nextOrig) {
+            patch.humanReview = stripUndefined({
+              ...hr,
+              originalAiVerdict: nextOrig,
+            });
+          }
+        }
+
+        if (Array.isArray(data.auditTrail)) {
+          let trailChanged = false;
+          const nextTrail = data.auditTrail.map((entry) => {
+            if (!entry || typeof entry !== "object") return entry;
+            const e = entry as Record<string, unknown>;
+            const nextStep = normalizeLegacyVerdictGrade(e.verdictAtStep);
+            if (e.verdictAtStep !== nextStep) {
+              trailChanged = true;
+              return { ...e, verdictAtStep: nextStep };
+            }
+            return e;
+          });
+          if (trailChanged) {
+            patch.auditTrail = nextTrail;
+          }
+        }
+
+        if (Object.keys(patch).length > 0) {
+          patch.updatedAt = serverTimestamp();
+          await updateDoc(doc(db, "dossiers", snapDoc.id), patch);
+          updated += 1;
         }
       }
 
-      if (Object.keys(patch).length > 0) {
-        patch.updatedAt = serverTimestamp();
-        await updateDoc(doc(db, "dossiers", snapDoc.id), patch);
-        updated += 1;
-      }
+      if (snap.docs.length < batchSize) break;
+      cursor = snap.docs[snap.docs.length - 1];
     }
 
     if (updated > 0) {
@@ -950,16 +1037,166 @@ export async function migrateLegacyDossierLabels(
         actorName,
         "Cleaned Legacy Labels",
         "dossiers",
-        `Updated ${updated} of ${snap.docs.length} stored reports to the 4-tier plain-English scale.`
+        `Updated ${updated} of ${checked} stored reports to the 4-tier plain-English scale.`
       );
     }
 
     return {
-      checked: snap.docs.length,
+      checked,
       updated,
-      alreadyClean: snap.docs.length - updated,
+      alreadyClean: checked - updated,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, "dossiers");
   }
 }
+
+export interface SubmitCorrectionRequestInput {
+  type: CorrectionRequestType;
+  message: string;
+  dossierId?: string;
+  accessionNumber?: string;
+  headline?: string;
+  evidenceUrl?: string;
+  submitterName?: string;
+  submitterContact?: string;
+  submittedByUid?: string;
+}
+
+export async function submitCorrectionRequest(
+  input: SubmitCorrectionRequestInput
+): Promise<string> {
+  const id = makeDocId("corr");
+  const trimmedUrl = (input.evidenceUrl || "").trim();
+  const safeEvidenceUrl =
+    trimmedUrl && /^https?:\/\//i.test(trimmedUrl) ? trimmedUrl.slice(0, 1000) : undefined;
+
+  const payload = stripUndefined({
+    id,
+    type: input.type,
+    status: "pending" as const,
+    dossierId: input.dossierId?.trim() ? input.dossierId.trim().slice(0, 128) : undefined,
+    accessionNumber: input.accessionNumber?.trim()
+      ? input.accessionNumber.trim().slice(0, 40)
+      : undefined,
+    headline: input.headline?.trim() ? input.headline.trim().slice(0, 300) : undefined,
+    message: input.message.trim().slice(0, 2500),
+    evidenceUrl: safeEvidenceUrl,
+    submitterName: input.submitterName?.trim()
+      ? input.submitterName.trim().slice(0, 120)
+      : undefined,
+    submitterContact: input.submitterContact?.trim()
+      ? input.submitterContact.trim().slice(0, 200)
+      : undefined,
+    submittedByUid: input.submittedByUid?.trim()
+      ? input.submittedByUid.trim().slice(0, 128)
+      : undefined,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await setDoc(doc(db, "correction_requests", id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `correction_requests/${id}`);
+  }
+}
+
+export async function fetchCorrectionRequestsPage(
+  pageSize = 50,
+  cursor?: QueryDocumentSnapshot<DocumentData> | null
+): Promise<CursorPage<CorrectionRequestRecord>> {
+  try {
+    const constraints = cursor
+      ? [orderBy("createdAt", "desc"), startAfter(cursor), limit(pageSize)]
+      : [orderBy("createdAt", "desc"), limit(pageSize)];
+    const q = query(collection(db, "correction_requests"), ...constraints);
+    const snap = await getDocs(q);
+    const items: CorrectionRequestRecord[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        type:
+          data.type === "tip" || data.type === "right_of_reply" ? data.type : "correction",
+        status:
+          data.status === "reviewing" ||
+          data.status === "resolved" ||
+          data.status === "dismissed"
+            ? data.status
+            : "pending",
+        dossierId: typeof data.dossierId === "string" ? data.dossierId : undefined,
+        accessionNumber:
+          typeof data.accessionNumber === "string" ? data.accessionNumber : undefined,
+        headline: typeof data.headline === "string" ? data.headline : undefined,
+        message: String(data.message || ""),
+        evidenceUrl: typeof data.evidenceUrl === "string" ? data.evidenceUrl : undefined,
+        submitterName: typeof data.submitterName === "string" ? data.submitterName : undefined,
+        submitterContact:
+          typeof data.submitterContact === "string" ? data.submitterContact : undefined,
+        submittedByUid:
+          typeof data.submittedByUid === "string" ? data.submittedByUid : undefined,
+        editorialNote: typeof data.editorialNote === "string" ? data.editorialNote : undefined,
+        reviewedByName:
+          typeof data.reviewedByName === "string" ? data.reviewedByName : undefined,
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      };
+    });
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, "correction_requests");
+  }
+}
+
+export async function updateCorrectionRequestStatus(
+  id: string,
+  status: CorrectionRequestStatus,
+  editorialNote: string,
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, "correction_requests", id), {
+      status,
+      editorialNote: editorialNote.trim().slice(0, 1000),
+      reviewedByName: (actorName || "Editor").slice(0, 120),
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction(
+      actorUid,
+      actorName,
+      `Correction Request: ${status}`,
+      id,
+      editorialNote.trim()
+        ? `Set status to ${status}. Note: ${editorialNote.trim().slice(0, 300)}`
+        : `Set correction request ${id} to ${status}.`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `correction_requests/${id}`);
+  }
+}
+
+export async function deleteCorrectionRequest(
+  id: string,
+  actorUid: string,
+  actorName: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, "correction_requests", id));
+    await logAdminAction(
+      actorUid,
+      actorName,
+      "Deleted Correction Request",
+      id,
+      `Removed correction/tip submission ${id}.`
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `correction_requests/${id}`);
+  }
+}
+

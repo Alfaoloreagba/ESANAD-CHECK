@@ -166,7 +166,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'announcementEnabled', 'announcementText', 'announcementType',
           'submissionsEnabled', 'requireHumanApprovalForPublic',
-          'maintenanceNotice', 'editorialContactEmail', 'updatedByUid', 'updatedAt'
+          'maintenanceNotice', 'editorialContactEmail', 'whatsappTipLine',
+          'updatedByUid', 'updatedAt'
         ])
         && data.announcementEnabled is bool
         && data.announcementText is string && data.announcementText.size() <= 400
@@ -175,6 +176,7 @@ service cloud.firestore {
         && data.requireHumanApprovalForPublic is bool
         && data.maintenanceNotice is string && data.maintenanceNotice.size() <= 400
         && data.editorialContactEmail is string && data.editorialContactEmail.size() <= 254
+        && (!('whatsappTipLine' in data) || (data.whatsappTipLine is string && data.whatsappTipLine.size() <= 32 && (data.whatsappTipLine == '' || data.whatsappTipLine.matches('^[0-9+\\-\\s()]+$'))))
         && data.updatedByUid is string && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -188,6 +190,30 @@ service cloud.firestore {
         && data.targetId is string && data.targetId.size() <= 128
         && data.details is string && data.details.size() <= 1000
         && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidCorrectionRequest(data, reqId) {
+      return data.keys().hasAll(['id', 'type', 'status', 'message', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'type', 'status', 'dossierId', 'accessionNumber', 'headline',
+          'message', 'evidenceUrl', 'submitterName', 'submitterContact',
+          'submittedByUid', 'editorialNote', 'reviewedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reqId && isValidId(data.id)
+        && data.type in ['correction', 'tip', 'right_of_reply']
+        && data.status in ['pending', 'reviewing', 'resolved', 'dismissed']
+        && isValidOptionalString(data, 'dossierId', 128)
+        && isValidOptionalString(data, 'accessionNumber', 40)
+        && isValidOptionalString(data, 'headline', 300)
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2500
+        && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 1000 && (data.evidenceUrl == '' || data.evidenceUrl.matches('^https?://.*'))))
+        && isValidOptionalString(data, 'submitterName', 120)
+        && isValidOptionalString(data, 'submitterContact', 200)
+        && isValidOptionalString(data, 'submittedByUid', 128)
+        && isValidOptionalString(data, 'editorialNote', 1000)
+        && isValidOptionalString(data, 'reviewedByName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // ---- Users (Private PII Isolated) ----
@@ -357,7 +383,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'announcementEnabled', 'announcementText', 'announcementType',
           'submissionsEnabled', 'requireHumanApprovalForPublic',
-          'maintenanceNotice', 'editorialContactEmail', 'updatedByUid', 'updatedAt'
+          'maintenanceNotice', 'editorialContactEmail', 'whatsappTipLine',
+          'updatedByUid', 'updatedAt'
         ]);
 
       allow delete: if false;
@@ -373,6 +400,35 @@ service cloud.firestore {
         && isValidAdminAuditLog(incoming());
 
       allow update, delete: if false;
+    }
+
+    // ---- Reader Correction Requests, Disputes & Rumor Tips (PII Isolated to Staff) ----
+    match /correction_requests/{requestId} {
+      allow get: if isValidId(requestId) && isEditorialStaff();
+      allow list: if isEditorialStaff();
+
+      allow create: if isValidId(requestId)
+        && isValidCorrectionRequest(incoming(), requestId)
+        && incoming().status == 'pending'
+        && (!('editorialNote' in incoming()) || incoming().editorialNote == '')
+        && (!('reviewedByName' in incoming()) || incoming().reviewedByName == '')
+        && (!('submittedByUid' in incoming()) || incoming().submittedByUid == '' || (isSignedIn() && incoming().submittedByUid == request.auth.uid))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(requestId)
+        && isEditorialStaff()
+        && isValidCorrectionRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().type == existing().type
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'editorialNote', 'reviewedByName', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(requestId) && isAdmin();
     }
   }
 }

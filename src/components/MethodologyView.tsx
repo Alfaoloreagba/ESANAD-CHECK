@@ -85,7 +85,7 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
           <div className="space-y-1.5">
             <p className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#EA580C] uppercase tracking-wider">
               <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Guided Video Tour • 1:59 HD</span>
+              <span>Guided Video Tour • 1:59 HD • CC</span>
             </p>
             <h2 className="font-serif text-3xl font-semibold text-[#0F172A]">
               Watch the Voiceover Walkthrough
@@ -95,6 +95,40 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a
+              href="/esanad-explainer.srt"
+              download="ESANAD-Check-Explainer-EN.srt"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1436A0] bg-white border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Captions (SRT)</span>
+            </a>
+            <a
+              href={
+                language === "fr"
+                  ? "/esanad-explainer-fr.vtt"
+                  : language === "ar"
+                    ? "/esanad-explainer-ar.vtt"
+                    : language === "ha"
+                      ? "/esanad-explainer-ha.vtt"
+                      : "/esanad-explainer.vtt"
+              }
+              download={`ESANAD-Check-Explainer-${
+                language === "fr" || language === "ar" || language === "ha"
+                  ? language.toUpperCase()
+                  : "EN"
+              }.vtt`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1436A0] bg-white border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                VTT (
+                {language === "fr" || language === "ar" || language === "ha"
+                  ? language.toUpperCase()
+                  : "EN"}
+                )
+              </span>
+            </a>
             <a
               href="/esanad-explainer.mp4"
               download="ESANAD-Check-Explainer.mp4"
@@ -115,6 +149,34 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
             className="w-full h-full object-contain block"
           >
             <source src="/esanad-explainer.mp4" type="video/mp4" />
+            <track
+              kind="captions"
+              src="/esanad-explainer.vtt"
+              srcLang="en"
+              label="English"
+              default={language !== "fr" && language !== "ar" && language !== "ha"}
+            />
+            <track
+              kind="captions"
+              src="/esanad-explainer-fr.vtt"
+              srcLang="fr"
+              label="Français"
+              default={language === "fr"}
+            />
+            <track
+              kind="captions"
+              src="/esanad-explainer-ar.vtt"
+              srcLang="ar"
+              label="العربية"
+              default={language === "ar"}
+            />
+            <track
+              kind="captions"
+              src="/esanad-explainer-ha.vtt"
+              srcLang="ha"
+              label="Hausa"
+              default={language === "ha"}
+            />
             Your browser does not support embedded video playback.{" "}
             <a href="/esanad-explainer.mp4" download="ESANAD-Check-Explainer.mp4">
               Download the explainer video (MP4)
@@ -122,6 +184,10 @@ export const MethodologyView: React.FC<MethodologyViewProps> = ({
             .
           </video>
         </div>
+        <p className="text-xs text-[#55657E]">
+          Narration audio is in English; click the <strong className="text-[#0F172A]">CC</strong>{" "}
+          menu on the player to switch subtitles between English, Français, العربية, and Hausa.
+        </p>
       </section>
 
       {/* Four Verification Pillars */}

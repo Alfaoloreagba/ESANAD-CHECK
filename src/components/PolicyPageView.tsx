@@ -1,14 +1,17 @@
 import React from "react";
-import { ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft, Mail, MessageCircle } from "lucide-react";
 import type { AppView } from "../types/esanad";
 import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
+import { buildWhatsAppTipUrl } from "../utils/whatsapp";
+import { CorrectionRequestForm } from "./CorrectionRequestForm";
 
 type PolicyPageKind = "privacy" | "terms" | "corrections" | "transparency";
 
 interface PolicyPageViewProps {
   kind: PolicyPageKind;
   contactEmail: string;
+  whatsappTipLine?: string;
   onBack: () => void;
   onNavigate: (view: AppView) => void;
 }
@@ -153,12 +156,14 @@ const POLICY_COPY: Record<
 export const PolicyPageView: React.FC<PolicyPageViewProps> = ({
   kind,
   contactEmail,
+  whatsappTipLine,
   onBack,
   onNavigate,
 }) => {
   const { language } = useLanguage();
   const labels = SECONDARY_LABELS[language].policyTabs;
   const page = POLICY_COPY[kind];
+  const tipLineUrl = buildWhatsAppTipUrl(whatsappTipLine);
 
   return (
     <div className="max-w-4xl mx-auto px-6 py-10 sm:py-14 space-y-10">
@@ -223,6 +228,12 @@ export const PolicyPageView: React.FC<PolicyPageViewProps> = ({
         ))}
       </div>
 
+      {kind === "corrections" && (
+        <section id="submit-correction" className="scroll-mt-24">
+          <CorrectionRequestForm mode="page" />
+        </section>
+      )}
+
       <section className="esanad-card rounded-lg p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="font-serif text-xl font-semibold text-[#0B1E59]">
@@ -232,13 +243,26 @@ export const PolicyPageView: React.FC<PolicyPageViewProps> = ({
             {labels.contactBody}
           </p>
         </div>
-        <a
-          href={`mailto:${contactEmail}`}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#1436A0] text-white text-xs font-semibold hover:bg-[#0E287A] transition-colors shrink-0"
-        >
-          <Mail className="w-4 h-4" />
-          <span>{contactEmail}</span>
-        </a>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {tipLineUrl && (
+            <a
+              href={tipLineUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#0F6A3C] text-white text-xs font-semibold hover:bg-[#0B532F] transition-colors shrink-0"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>WhatsApp Tip Line</span>
+            </a>
+          )}
+          <a
+            href={`mailto:${contactEmail}`}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#1436A0] text-white text-xs font-semibold hover:bg-[#0E287A] transition-colors shrink-0"
+          >
+            <Mail className="w-4 h-4" />
+            <span>{contactEmail}</span>
+          </a>
+        </div>
       </section>
     </div>
   );

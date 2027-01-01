@@ -109,9 +109,40 @@ async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: "spa",
     });
+
+    // Vite 8 still injects /@vite/client and defaults hmrPort to 24678 in middlewareMode
+    // even when hmr: false and ws: false are set. Patch only the transport connect/send
+    // calls so CSS injection and exports keep working with zero failed WebSocket errors.
+    app.get("/@vite/client", async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const transformed = await vite.transformRequest("/@vite/client");
+        if (!transformed) {
+          next();
+          return;
+        }
+        const patched = transformed.code
+          .replace("async connect(handlers) {", "async connect() { return;")
+          .replace("wsTransport.send(data);", "/* no-op when HMR WebSocket is disabled */")
+          .replace(
+            'else throw new SendBeforeConnectError("send was called before connect");',
+            "else return;"
+          )
+          .replace("async function ping() {", "async function ping() { return true;");
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.send(patched);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");

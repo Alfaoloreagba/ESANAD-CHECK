@@ -16,13 +16,14 @@ import type {
   VerdictGrade,
   VerificationDossier,
 } from "./types/esanad";
+import type { DocumentData, QueryDocumentSnapshot } from "firebase/firestore";
 import { useAuth } from "./auth/AuthContext";
 import {
   DEFAULT_SITE_SETTINGS,
-  fetchAllDossiersForStaff,
-  fetchPublicDossiers,
+  fetchPublicDossiersPage,
   fetchPublicEditors,
   fetchSiteSettings,
+  fetchStaffDossiersPage,
   fetchUserOwnDossiers,
   saveDossierEvidenceUpdate,
   saveEditorialReviewUpdate,
@@ -559,6 +560,9 @@ export function App() {
   const [editors, setEditors] = useState<PublicEditorProfile[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [dataLoading, setDataLoading] = useState(true);
+  const [dossierCursor, setDossierCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreDossiers, setHasMoreDossiers] = useState(false);
+  const [loadingMoreDossiers, setLoadingMoreDossiers] = useState(false);
   const [activeView, setActiveView] = useState<AppView>(initialRoute.view);
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
   const [pendingDossierParam, setPendingDossierParam] = useState<string | null>(
@@ -591,14 +595,18 @@ export function App() {
       }
 
       if (isEditorialStaff) {
-        const all = await fetchAllDossiersForStaff();
-        setDossiers(all);
+        const page = await fetchStaffDossiersPage(50);
+        setDossiers(page.items);
+        setDossierCursor(page.lastDoc);
+        setHasMoreDossiers(page.hasMore);
       } else {
-        const publicList = await fetchPublicDossiers();
+        const page = await fetchPublicDossiersPage(36);
+        setDossierCursor(page.lastDoc);
+        setHasMoreDossiers(page.hasMore);
         if (user && isVerified) {
           const ownList = await fetchUserOwnDossiers(user.uid).catch(() => [] as VerificationDossier[]);
           const mergedMap = new Map<string, VerificationDossier>();
-          for (const item of [...ownList, ...publicList]) {
+          for (const item of [...ownList, ...page.items]) {
             mergedMap.set(item.id, item);
           }
           const merged = Array.from(mergedMap.values()).sort((a, b) =>
@@ -606,7 +614,7 @@ export function App() {
           );
           setDossiers(merged);
         } else {
-          setDossiers(publicList);
+          setDossiers(page.items);
         }
       }
     } catch {
@@ -615,6 +623,34 @@ export function App() {
       setDataLoading(false);
     }
   }, [user, isVerified, isEditorialStaff]);
+
+  const handleLoadMoreDossiers = useCallback(async () => {
+    if (!hasMoreDossiers || loadingMoreDossiers || !dossierCursor) return;
+    setLoadingMoreDossiers(true);
+    try {
+      const page = isEditorialStaff
+        ? await fetchStaffDossiersPage(50, dossierCursor)
+        : await fetchPublicDossiersPage(36, dossierCursor);
+      setDossierCursor(page.lastDoc);
+      setHasMoreDossiers(page.hasMore);
+      setDossiers((prev) => {
+        const mergedMap = new Map<string, VerificationDossier>();
+        for (const item of [...prev, ...page.items]) {
+          mergedMap.set(item.id, item);
+        }
+        return Array.from(mergedMap.values()).sort((a, b) =>
+          (b.submittedAt || "").localeCompare(a.submittedAt || "")
+        );
+      });
+    } catch {
+      setSyncNotice({
+        kind: "warn",
+        message: "Could not load older reports right now. Please try again.",
+      });
+    } finally {
+      setLoadingMoreDossiers(false);
+    }
+  }, [hasMoreDossiers, loadingMoreDossiers, dossierCursor, isEditorialStaff]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1214,6 +1250,9 @@ export function App() {
           <ArchiveView
             dossiers={dossiers}
             isLoading={dataLoading}
+            hasMoreServer={hasMoreDossiers}
+            isLoadingMore={loadingMoreDossiers}
+            onLoadMoreServer={handleLoadMoreDossiers}
             onSelectDossier={handleSelectDossier}
             onStartNewVerification={handleStartNewVerification}
           />
@@ -1231,6 +1270,9 @@ export function App() {
           <AdminConsoleView
             dossiers={dossiers}
             siteSettings={siteSettings}
+            hasMoreDossiers={hasMoreDossiers}
+            loadingMoreDossiers={loadingMoreDossiers}
+            onLoadMoreDossiers={handleLoadMoreDossiers}
             onRefreshData={loadLiveData}
             onSelectDossier={handleSelectDossier}
             onSiteSettingsSaved={(next) => setSiteSettings(next)}
@@ -1242,6 +1284,7 @@ export function App() {
           <PolicyPageView
             kind={activeView}
             contactEmail={siteSettings.editorialContactEmail}
+            whatsappTipLine={siteSettings.whatsappTipLine}
             onBack={() => handleNavigate("verify")}
             onNavigate={handleNavigate}
           />

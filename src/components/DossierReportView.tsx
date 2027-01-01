@@ -10,7 +10,9 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Flag,
   GraduationCap,
+  ImageDown,
   Info,
   Loader2,
   Printer,
@@ -45,9 +47,11 @@ import {
   VERDICT_META,
 } from "../utils/verdictMeta";
 import { buildMarkdownReport, downloadTextFile } from "../utils/reportExport";
+import { downloadVerdictCardPng, shareVerdictCardImage } from "../utils/verdictCard";
 import { formatDuration, formatFileSize, INPUT_TYPE_LABELS } from "../utils/multimodal";
 import { IsnadChainGraph } from "./IsnadChainGraph";
 import { EditorialSignOffPanel } from "./EditorialSignOffPanel";
+import { CorrectionRequestForm } from "./CorrectionRequestForm";
 import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 import { useAuth } from "../auth/AuthContext";
@@ -97,6 +101,11 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
   const [crossCheckError, setCrossCheckError] = useState<string | null>(null);
   const [portraitFailed, setPortraitFailed] = useState(false);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
+  const [showCorrectionForm, setShowCorrectionForm] = useState(false);
+  const [downloadingCard, setDownloadingCard] = useState(false);
+  const [sharingCard, setSharingCard] = useState(false);
+  const [shareCardStatus, setShareCardStatus] = useState<string | null>(null);
+  const [cardError, setCardError] = useState<string | null>(null);
 
   const verdict = VERDICT_META[dossier.verdictGrade];
   const journalistic = deriveJournalisticVerdict(dossier);
@@ -314,6 +323,44 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
     );
   };
 
+  const handleDownloadVerdictCard = async () => {
+    if (downloadingCard) return;
+    setDownloadingCard(true);
+    setCardError(null);
+    try {
+      await downloadVerdictCardPng(dossier);
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "Could not generate the verdict card image."
+      );
+    } finally {
+      setDownloadingCard(false);
+    }
+  };
+
+  const handleShareVerdictCard = async () => {
+    if (sharingCard) return;
+    setSharingCard(true);
+    setCardError(null);
+    setShareCardStatus(null);
+    try {
+      const outcome = await shareVerdictCardImage(dossier);
+      if (outcome === "shared") {
+        setShareCardStatus("Shared card");
+        window.setTimeout(() => setShareCardStatus(null), 2200);
+      } else if (outcome === "downloaded") {
+        setShareCardStatus("PNG saved");
+        window.setTimeout(() => setShareCardStatus(null), 2200);
+      }
+    } catch (err) {
+      setCardError(
+        err instanceof Error ? err.message : "Could not share the verdict card image."
+      );
+    } finally {
+      setSharingCard(false);
+    }
+  };
+
   const evidenceKindMeta = {
     corroboration: { label: "Corroborates (Mutaba'ah)", ink: "text-[#0F6A3C]" },
     contradiction: { label: "Contradicts (Shudhudh)", ink: "text-[#B91C1C]" },
@@ -503,40 +550,101 @@ export const DossierReportView: React.FC<DossierReportViewProps> = ({
                 {t.dossier.methodNoticeBody}
               </p>
             </div>
-            {reportShareUrl && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4C5B73]">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+              <button
+                type="button"
+                disabled={downloadingCard}
+                onClick={() => void handleDownloadVerdictCard()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1436A0] rounded hover:bg-[#0E287A] disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                {downloadingCard ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <ImageDown className="w-3 h-3" />
+                )}
+                <span>{downloadingCard ? "Rendering…" : "Verdict Card (PNG)"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={sharingCard}
+                onClick={() => void handleShareVerdictCard()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#0F6A3C] rounded hover:bg-[#0B532F] disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                {sharingCard ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
                   <Share2 className="w-3 h-3" />
-                  <span>{secondary.educationCard.shareHeading}:</span>
+                )}
+                <span>
+                  {sharingCard
+                    ? "Preparing…"
+                    : shareCardStatus || "Forward Card"}
                 </span>
-                <a
-                  href={`https://wa.me/?text=${encodeURIComponent(shareSummaryText)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#0F6A3C] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
-                >
-                  {secondary.educationCard.shareWhatsApp}
-                </a>
-                <a
-                  href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareTweetText)}&url=${encodeURIComponent(reportShareUrl)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#0B1E59] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
-                >
-                  {secondary.educationCard.shareX}
-                </a>
-                <a
-                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(reportShareUrl)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 text-[11px] font-medium text-[#1436A0] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
-                >
-                  {secondary.educationCard.shareFacebook}
-                </a>
-              </div>
-            )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCorrectionForm((prev) => !prev)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap ${
+                  showCorrectionForm
+                    ? "bg-[#EA580C] text-white border-[#EA580C]"
+                    : "bg-white text-[#C2410C] border-[#EA580C]/40 hover:bg-[#FFF4EC]"
+                }`}
+              >
+                <Flag className="w-3 h-3" />
+                <span>Report an Error</span>
+              </button>
+              {reportShareUrl && (
+                <>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4C5B73] ps-1">
+                    <Share2 className="w-3 h-3" />
+                    <span>{secondary.educationCard.shareHeading}:</span>
+                  </span>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(shareSummaryText)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 text-[11px] font-medium text-[#0F6A3C] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                  >
+                    {secondary.educationCard.shareWhatsApp}
+                  </a>
+                  <a
+                    href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareTweetText)}&url=${encodeURIComponent(reportShareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 text-[11px] font-medium text-[#0B1E59] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                  >
+                    {secondary.educationCard.shareX}
+                  </a>
+                  <a
+                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(reportShareUrl)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 text-[11px] font-medium text-[#1436A0] bg-white border border-[#DCE3EF] rounded hover:bg-[#EDF1F8] transition-colors whitespace-nowrap"
+                  >
+                    {secondary.educationCard.shareFacebook}
+                  </a>
+                </>
+              )}
+            </div>
           </div>
+          {cardError && (
+            <p role="alert" className="text-xs font-medium text-[#B91C1C] no-print">
+              {cardError}
+            </p>
+          )}
         </div>
+
+        {showCorrectionForm && (
+          <div className="no-print">
+            <CorrectionRequestForm
+              mode="report"
+              dossierId={dossier.id}
+              accessionNumber={dossier.accessionNumber}
+              headline={dossier.headline}
+              onClose={() => setShowCorrectionForm(false)}
+            />
+          </div>
+        )}
       </header>
 
       {/* Asymmetric 70/30 Editorial Canvas + Margin Governance Rail */}

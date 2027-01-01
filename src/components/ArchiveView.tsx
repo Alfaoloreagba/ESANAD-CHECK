@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { ArrowRight, Search, ShieldAlert, ShieldCheck } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Loader2, Search, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { VerdictGrade, VerificationDossier } from "../types/esanad";
 import {
   deriveJournalisticVerdict,
@@ -11,9 +11,14 @@ import {
 import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 
+const ARCHIVE_PAGE_SIZE = 12;
+
 interface ArchiveViewProps {
   dossiers: VerificationDossier[];
   isLoading?: boolean;
+  hasMoreServer?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMoreServer?: () => Promise<void> | void;
   onSelectDossier: (dossierId: string) => void;
   onStartNewVerification: () => void;
 }
@@ -29,6 +34,9 @@ const VERDICT_FILTER_IDS: Array<"all" | VerdictGrade> = [
 export const ArchiveView: React.FC<ArchiveViewProps> = ({
   dossiers,
   isLoading = false,
+  hasMoreServer = false,
+  isLoadingMore = false,
+  onLoadMoreServer,
   onSelectDossier,
   onStartNewVerification,
 }) => {
@@ -39,6 +47,11 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const [reviewFilter, setReviewFilter] = useState<"all" | "certified" | "needs_review">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"newest" | "reviewed" | "confidence">("newest");
+  const [visibleCount, setVisibleCount] = useState(ARCHIVE_PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(ARCHIVE_PAGE_SIZE);
+  }, [searchQuery, verdictFilter, reviewFilter, categoryFilter, sortBy]);
 
   const availableCategories = useMemo(() => {
     const base = [
@@ -258,8 +271,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="esanad-card rounded-lg overflow-hidden border-t-[3px] border-t-[#1436A0] divide-y divide-[#DCE3EF]">
-          {filtered.map((dossier) => {
+        <div className="space-y-6">
+          <div className="esanad-card rounded-lg overflow-hidden border-t-[3px] border-t-[#1436A0] divide-y divide-[#DCE3EF]">
+            {filtered.slice(0, visibleCount).map((dossier) => {
             const verdict = VERDICT_META[dossier.verdictGrade];
             const journalistic = deriveJournalisticVerdict(dossier);
             const journalisticMeta =
@@ -337,6 +351,32 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
               </article>
             );
           })}
+          </div>
+
+          {(filtered.length > visibleCount || (hasMoreServer && onLoadMoreServer)) && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {filtered.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + ARCHIVE_PAGE_SIZE)}
+                  className="px-5 py-2.5 text-xs font-semibold text-[#1436A0] bg-white border border-[#DCE3EF] rounded-md hover:bg-[#EDF1F8] transition-colors"
+                >
+                  Show More Reports ({filtered.length - visibleCount} remaining)
+                </button>
+              )}
+              {hasMoreServer && onLoadMoreServer && (
+                <button
+                  type="button"
+                  disabled={isLoadingMore}
+                  onClick={() => void onLoadMoreServer()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#1436A0] rounded-md hover:bg-[#0E287A] disabled:opacity-60 transition-colors"
+                >
+                  {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isLoadingMore ? "Loading older reports…" : "Load Older Reports"}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

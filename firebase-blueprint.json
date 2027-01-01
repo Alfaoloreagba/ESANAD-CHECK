@@ -257,6 +257,10 @@
           "format": "email",
           "maxLength": 254
         },
+        "whatsappTipLine": {
+          "type": "string",
+          "maxLength": 32
+        },
         "updatedByUid": {
           "type": "string",
           "minLength": 1,
@@ -315,6 +319,77 @@
         }
       },
       "required": ["actorUid", "actorName", "action", "targetId", "details", "createdAt"]
+    },
+    "CorrectionRequest": {
+      "title": "CorrectionRequest",
+      "description": "Publicly submitted correction request, right-of-reply dispute, or education rumor tip; contact info isolated to editorial staff.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["correction", "tip", "right_of_reply"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "reviewing", "resolved", "dismissed"]
+        },
+        "dossierId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "accessionNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "headline": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2500
+        },
+        "evidenceUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "submitterName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "submitterContact": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "submittedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "editorialNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "reviewedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "type", "status", "message", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -341,6 +416,10 @@
     "/adminLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Immutable administrative audit trail."
+    },
+    "/correction_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/CorrectionRequest" },
+      "description": "Reader-submitted correction requests, right-of-reply disputes, and education rumor tips (reads restricted to editorial staff)."
     }
   }
 }

@@ -68,6 +68,7 @@ export interface SecondaryLabels {
   adminTabs: {
     overview: string;
     dossiers: string;
+    corrections: string;
     team: string;
     settings: string;
     audit: string;
@@ -199,6 +200,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "Overview",
       dossiers: "Reports & Queue",
+      corrections: "Corrections & Tips",
       team: "Users & Roles",
       settings: "Site Settings",
       audit: "Audit Log",
@@ -337,6 +339,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "نظرة عامة",
       dossiers: "التقارير والطابور",
+      corrections: "التصحيحات والبلاغات",
       team: "المستخدمون والأدوار",
       settings: "إعدادات الموقع",
       audit: "سجل التدقيق",
@@ -475,6 +478,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "Aperçu",
       dossiers: "Rapports et file",
+      corrections: "Corrections & Signalements",
       team: "Utilisateurs et rôles",
       settings: "Paramètres du site",
       audit: "Journal d'audit",
@@ -613,6 +617,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "Taƙaice",
       dossiers: "Rahotanni da Layi",
+      corrections: "Gyara da Bayanai",
       team: "Masu Amfani da Matsayi",
       settings: "Saitunan Shafi",
       audit: "Tarihin Ayyuka",
@@ -751,6 +756,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "Àkópọ̀",
       dossiers: "Ìròyìn & Ìlà",
+      corrections: "Àtúnṣe & Ìròyìn",
       team: "Àwọn Olùlò & Ipa",
       settings: "Ètò Ojú-òpó",
       audit: "Àkọsílẹ̀ Ìṣe",
@@ -889,6 +895,7 @@ export const SECONDARY_LABELS: Record<LanguageCode, SecondaryLabels> = {
     adminTabs: {
       overview: "Nchịkọta",
       dossiers: "Akụkọ na Ahịrị",
+      corrections: "Mmezi na Ntụnye",
       team: "Ndị Ọrụ na Ọrụ",
       settings: "Ntọala Saịtị",
       audit: "Ndekọ Nyocha",

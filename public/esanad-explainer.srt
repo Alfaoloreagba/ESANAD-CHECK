@@ -1,0 +1,64 @@
+1
+00:00:00,350 --> 00:00:07,800
+Welcome to ESANAD Check — an independent education
+fact-checking desk built to verify scholarships,
+
+2
+00:00:07,800 --> 00:00:15,540
+exam notices, admissions rules, school policies, and
+accreditation claims before they mislead students or families.
+
+3
+00:00:16,440 --> 00:00:26,500
+Checking a rumor takes just seconds. Paste text or a web link,
+attach a screenshot, or upload a voice note —
+
+4
+00:00:26,500 --> 00:00:36,910
+including WhatsApp audio clips and uncaptioned images. ESANAD Check
+works across six languages: English, Arabic, French, Hausa, Yoruba, and Igbo.
+
+5
+00:00:37,560 --> 00:00:46,800
+Next, the verification engine splits the claim into testable points
+and searches live official records — prioritizing government portals,
+
+6
+00:00:46,800 --> 00:00:55,850
+universities, and exam boards — while flagging scam warning signs
+like urgency, WhatsApp payment demands, and lookalike links.
+
+7
+00:00:56,500 --> 00:01:06,100
+Every dossier delivers a clear verdict, clickable source citations,
+and an Isnad-inspired chain of transmission showing how the claim
+
+8
+00:01:06,100 --> 00:01:15,690
+traveled from its earliest verified record. Any unconfirmed link
+is marked honestly as unknown — never invented.
+
+9
+00:01:16,340 --> 00:01:25,100
+AI drafts the starting report, and human editors review, verify,
+and publish final ratings. Every published check appears in the
+
+10
+00:01:25,100 --> 00:01:33,720
+searchable public archive with one-click WhatsApp, X, and Facebook
+sharing, plus full transparency and corrections policies.
+
+11
+00:01:34,370 --> 00:01:41,800
+Students, parents, and educators can also install ESANAD Check
+directly to their home screen on Android, iPhone, or desktop —
+
+12
+00:01:41,800 --> 00:01:49,330
+for fast, app-like fact-checking whenever a suspicious
+education rumor appears.
+
+13
+00:01:49,980 --> 00:01:57,670
+When education news affects a student's future, never forward it blindly.
+Verify it first with ESANAD Check.

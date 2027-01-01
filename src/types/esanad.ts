@@ -309,6 +309,7 @@ export interface SiteSettings {
   requireHumanApprovalForPublic: boolean;
   maintenanceNotice: string;
   editorialContactEmail: string;
+  whatsappTipLine?: string;
   updatedByUid?: string;
   updatedAt?: string;
 }
@@ -322,3 +323,25 @@ export interface AdminAuditLogEntry {
   details: string;
   createdAt?: string;
 }
+
+export type CorrectionRequestType = "correction" | "tip" | "right_of_reply";
+export type CorrectionRequestStatus = "pending" | "reviewing" | "resolved" | "dismissed";
+
+export interface CorrectionRequestRecord {
+  id: string;
+  type: CorrectionRequestType;
+  status: CorrectionRequestStatus;
+  dossierId?: string;
+  accessionNumber?: string;
+  headline?: string;
+  message: string;
+  evidenceUrl?: string;
+  submitterName?: string;
+  submitterContact?: string;
+  submittedByUid?: string;
+  editorialNote?: string;
+  reviewedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

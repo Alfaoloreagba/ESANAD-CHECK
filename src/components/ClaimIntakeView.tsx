@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
+  MessageCircle,
   Mic,
   Paperclip,
   Plus,
@@ -38,6 +39,7 @@ import {
   REVIEW_STATUS_META,
   VERDICT_META,
 } from "../utils/verdictMeta";
+import { buildWhatsAppTipUrl } from "../utils/whatsapp";
 import { useLanguage } from "../i18n/LanguageContext";
 import { SECONDARY_LABELS } from "../i18n/secondaryLabels";
 
@@ -806,6 +808,24 @@ export const ClaimIntakeView: React.FC<ClaimIntakeViewProps> = ({
                 </button>
               ))}
             </div>
+
+            {(() => {
+              const tipLineUrl = buildWhatsAppTipUrl(siteSettings?.whatsappTipLine);
+              if (!tipLineUrl) return null;
+              return (
+                <div className="mt-3 flex justify-center">
+                  <a
+                    href={tipLineUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0F6A3C]/90 hover:bg-[#0F6A3C] text-white text-xs font-semibold border border-white/20 shadow-sm transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Quick-forward a suspicious rumor to our WhatsApp Tip Line</span>
+                  </a>
+                </div>
+              );
+            })()}
 
             {/* Live Submissions Paused Banner (Controlled from Admin Console) */}
             {submissionsPaused && (
