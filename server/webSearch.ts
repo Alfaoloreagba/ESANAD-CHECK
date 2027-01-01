@@ -22,6 +22,8 @@ export interface WebSearchResult {
   references: SearchReference[];
   citations: Array<{ url: string; title?: string }>;
   promptBlock: string;
+  hasOfficialSource: boolean;
+  officialCount: number;
 }
 
 const SOURCE_LABELS: Record<WebSearchSourceKind, string> = {
@@ -88,28 +90,160 @@ export function getConfiguredWebSearchProvider():
   return "public_fallback";
 }
 
-function cleanQueryText(rawQuery: string, maxLen = 180): string {
-  return rawQuery
-    .replace(/https?:\/\/\S+/gi, " ")
-    .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+const NOISY_EXCLUDE_DOMAINS = [
+  "facebook.com",
+  "m.facebook.com",
+  "web.facebook.com",
+  "instagram.com",
+  "tiktok.com",
+  "pinterest.com",
+  "threads.net",
+  "threads.com",
+  "nairaland.com",
+  "reddit.com",
+  "quora.com",
+  "tavily.com",
+  "akta.pro",
+  "zoominfo.com",
+  "blogspot.com",
+  "blogspot.com.ng",
+  "wixsite.com",
+  "wordpress.com",
+  "weebly.com",
+  "sonhosreais.com.br",
+  "ng.sonhosreais.com.br",
+];
+
+const NOISY_HOST_PATTERNS = [
+  /(^|\.)facebook\.com$/i,
+  /(^|\.)instagram\.com$/i,
+  /(^|\.)tiktok\.com$/i,
+  /(^|\.)pinterest\.com$/i,
+  /(^|\.)threads\.(net|com)$/i,
+  /(^|\.)nairaland\.com$/i,
+  /(^|\.)tavily\.com$/i,
+  /(^|\.)akta\.pro$/i,
+  /(^|\.)zoominfo\.com$/i,
+  /(^|\.)sonhosreais\.com\.br$/i,
+  /(^|\.)blogspot\.com(\.ng)?$/i,
+  /(^|\.)wixsite\.com$/i,
+  /(^|\.)weebly\.com$/i,
+];
+
+const KNOWN_OFFICIAL_EDU_DOMAINS: Array<{ pattern: RegExp; domains: string[] }> = [
+  { pattern: /\bnelfund\b|\bnigerian education loan fund\b/i, domains: ["nelfund.gov.ng"] },
+  { pattern: /\bjamb\b|\butme\b|\befacility\b/i, domains: ["jamb.gov.ng", "efacility.jamb.gov.ng"] },
+  { pattern: /\bwaec\b|\bwassce\b/i, domains: ["waecnigeria.org", "waecdirect.org"] },
+  { pattern: /\bneco\b/i, domains: ["neco.gov.ng"] },
+  { pattern: /\bnabteb\b/i, domains: ["nabteb.gov.ng"] },
+  { pattern: /\bnuc\b|\bnational universities commission\b/i, domains: ["nuc.edu.ng"] },
+  { pattern: /\btetfund\b/i, domains: ["tetfund.gov.ng"] },
+  { pattern: /\btrcn\b/i, domains: ["trcn.gov.ng"] },
+  { pattern: /\bfederal ministry of education\b|\beducation\.gov\.ng\b/i, domains: ["education.gov.ng"] },
+  { pattern: /\bnysc\b/i, domains: ["nysc.gov.ng"] },
+  { pattern: /\bunesco\b/i, domains: ["unesco.org"] },
+  { pattern: /\bunicef\b/i, domains: ["unicef.org"] },
+  { pattern: /\bworld bank\b/i, domains: ["worldbank.org"] },
+  { pattern: /\bwho\b|\bworld health organization\b/i, domains: ["who.int"] },
+  { pattern: /\bcommonwealth scholarship\b/i, domains: ["cscuk.fcdo.gov.uk"] },
+  { pattern: /\bchevening\b/i, domains: ["chevening.org"] },
+  { pattern: /\bfulbright\b/i, domains: ["foreign.fulbrightonline.org", "state.gov"] },
+  { pattern: /\berasmus\b/i, domains: ["erasmus-plus.ec.europa.eu"] },
+];
+
+function extractReferencedDomains(rawText: string): string[] {
+  const found = new Set<string>();
+  const urlMatches = rawText.match(/https?:\/\/[^\s<>"')]+/gi) ?? [];
+  for (const rawUrl of urlMatches) {
+    const safe = parseSafeExternalUrl(rawUrl);
+    if (!safe) continue;
+    try {
+      const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, "");
+      if (host && host.includes(".")) found.add(host);
+    } catch {
+      // Skip malformed URL
+    }
+  }
+  const bareDomainMatches =
+    rawText.match(
+      /\b(?:[a-z0-9-]+\.)+(?:gov|edu|org|ac|int|net|com)(?:\.[a-z]{2,3})?\b/gi
+    ) ?? [];
+  for (const d of bareDomainMatches) {
+    const clean = d.toLowerCase().replace(/^www\./, "");
+    if (clean.includes(".") && !clean.endsWith(".jpg") && !clean.endsWith(".png")) {
+      found.add(clean);
+    }
+  }
+  return Array.from(found).slice(0, 6);
+}
+
+function resolveCandidateOfficialDomains(rawText: string): string[] {
+  const out = new Set<string>();
+  for (const d of extractReferencedDomains(rawText)) {
+    if (isOfficialEducationHost(`https://${d}`)) {
+      out.add(d);
+    }
+  }
+  for (const entry of KNOWN_OFFICIAL_EDU_DOMAINS) {
+    if (entry.pattern.test(rawText)) {
+      for (const dom of entry.domains) out.add(dom);
+    }
+  }
+  return Array.from(out).slice(0, 6);
+}
+
+function isNoisyHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    return NOISY_HOST_PATTERNS.some((p) => p.test(host));
+  } catch {
+    return false;
+  }
+}
+
+function cleanQueryText(rawQuery: string, maxLen = 360): string {
+  // Strip wrapper boilerplate added when users submit bare URLs
+  const stripped = rawQuery
+    .replace(/^(?:Article|URL) submitted for verification:\s*/i, "")
+    // Convert full URLs into clean host + readable path keywords instead of deleting them
+    .replace(/https?:\/\/([^\s<>"')]+)/gi, (_m, rest: string) => {
+      const cleaned = rest
+        .replace(/[?#].*$/, "")
+        .replace(/\/+/g, " ")
+        .replace(/[-_]/g, " ");
+      return ` ${cleaned} `;
+    })
+    // Preserve dots inside domains/acronyms (e.g. jamb.gov.ng, u.s., b.sc.) while removing noisy punctuation
+    .replace(/[^\p{L}\p{N}\s.'-]/gu, " ")
+    .replace(/(^|\s)\.+|\.+(\s|$)/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
+    .trim();
+
+  if (stripped.length <= maxLen) return stripped;
+
+  // For long WhatsApp forwards, keep lead + domain names + high-signal tail tokens
+  const lead = stripped.slice(0, Math.floor(maxLen * 0.72));
+  const domains = extractReferencedDomains(rawQuery).filter(
+    (d) => !lead.toLowerCase().includes(d)
+  );
+  const tail = stripped.slice(-Math.floor(maxLen * 0.22));
+  return [lead, ...domains, tail].join(" ").replace(/\s+/g, " ").trim().slice(0, maxLen);
 }
 
 function extractKeywords(text: string): string[] {
   const seen = new Set<string>();
   const words = text
     .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
+    .split(/[^\p{L}\p{N}.]+/u)
+    .map((w) => w.replace(/^\.+|\.+$/g, ""))
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
   const out: string[] = [];
   for (const w of words) {
     if (!seen.has(w)) {
       seen.add(w);
       out.push(w);
     }
-    if (out.length >= 8) break;
+    if (out.length >= 10) break;
   }
   return out;
 }
@@ -131,41 +265,78 @@ function decodeXmlEntities(input: string): string {
     .trim();
 }
 
-function deduplicateRefs(refs: SearchReference[], maxCount: number): SearchReference[] {
+function deduplicateRefs(
+  refs: SearchReference[],
+  maxCount: number,
+  options?: { allowNoisyIfEmpty?: boolean }
+): SearchReference[] {
   const seen = new Set<string>();
-  const out: SearchReference[] = [];
+  const cleanOut: SearchReference[] = [];
+  const noisyOut: SearchReference[] = [];
   for (const ref of refs) {
     const safeUrl = parseSafeExternalUrl(ref.url);
     if (!safeUrl) continue;
     const key = normalizeUrlKey(safeUrl);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push({
+    const normalized: SearchReference = {
       ...ref,
       url: safeUrl,
       title: ref.title.trim().slice(0, 220),
-      snippet: ref.snippet?.trim().slice(0, 420),
+      snippet: ref.snippet?.trim().slice(0, 600),
       isOfficial: isOfficialEducationHost(safeUrl),
-    });
+    };
+    if (!normalized.isOfficial && isNoisyHost(safeUrl)) {
+      noisyOut.push(normalized);
+    } else {
+      cleanOut.push(normalized);
+    }
   }
-  // Surface official education, government, and DOI sources first
-  out.sort((a, b) => Number(Boolean(b.isOfficial)) - Number(Boolean(a.isOfficial)));
-  return out.slice(0, maxCount);
+  const target =
+    cleanOut.length > 0 || !options?.allowNoisyIfEmpty ? cleanOut : noisyOut;
+  // Surface official education, government, and DOI sources first, then preserve order
+  target.sort((a, b) => Number(Boolean(b.isOfficial)) - Number(Boolean(a.isOfficial)));
+  return target.slice(0, maxCount);
 }
 
-async function fetchTavily(query: string, apiKey: string): Promise<SearchReference[]> {
-  const response = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+async function fetchTavily(
+  query: string,
+  apiKey: string,
+  options?: {
+    searchDepth?: "basic" | "advanced";
+    maxResults?: number;
+    includeDomains?: string[];
+    excludeDomains?: string[];
+  }
+): Promise<SearchReference[]> {
+  const send = async (withDomainFilters: boolean) => {
+    const payload: Record<string, unknown> = {
       api_key: apiKey,
       query,
-      search_depth: "basic",
-      max_results: 6,
+      search_depth: options?.searchDepth ?? "advanced",
+      max_results: options?.maxResults ?? 10,
       include_answer: false,
-    }),
-    signal: AbortSignal.timeout(7000),
-  });
+    };
+    if (withDomainFilters) {
+      if (options?.includeDomains && options.includeDomains.length > 0) {
+        payload.include_domains = options.includeDomains;
+      } else if (options?.excludeDomains && options.excludeDomains.length > 0) {
+        payload.exclude_domains = options.excludeDomains;
+      }
+    }
+    return fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+  };
+
+  let response = await send(true);
+  // Retry once without domain filters if Tavily rejects a filter list
+  if (response.status === 400 || response.status === 422) {
+    response = await send(false);
+  }
   if (!response.ok) return [];
   const data = (await response.json().catch(() => null)) as {
     results?: Array<{ url?: string; title?: string; content?: string }>;
@@ -391,53 +562,111 @@ function buildPromptBlock(
 export async function runLiveWebSearch(rawQuery: string): Promise<WebSearchResult> {
   const cleaned = cleanQueryText(rawQuery);
   if (cleaned.length < 4) {
-    return { provider: getConfiguredWebSearchProvider(), references: [], citations: [], promptBlock: "" };
+    return {
+      provider: getConfiguredWebSearchProvider(),
+      references: [],
+      citations: [],
+      promptBlock: "",
+      hasOfficialSource: false,
+      officialCount: 0,
+    };
   }
 
   const keys = resolveSearchKeys();
-  const keyedOrder: Array<{
-    name: "tavily" | "exa" | "serper";
-    fn: () => Promise<SearchReference[]>;
-  }> = [];
+  const officialDomains = resolveCandidateOfficialDomains(`${rawQuery} ${cleaned}`);
+  const combinedRefs: SearchReference[] = [];
+  let chosenProvider: WebSearchResult["provider"] = "public_fallback";
 
-  if (keys.tavily) keyedOrder.push({ name: "tavily", fn: () => fetchTavily(cleaned, keys.tavily) });
-  if (keys.exa) keyedOrder.push({ name: "exa", fn: () => fetchExa(cleaned, keys.exa) });
-  if (keys.serper) keyedOrder.push({ name: "serper", fn: () => fetchSerper(cleaned, keys.serper) });
-
-  for (const entry of keyedOrder) {
-    try {
-      const refs = deduplicateRefs(await entry.fn(), 6);
-      if (refs.length > 0) {
-        return {
-          provider: entry.name,
-          references: refs,
-          citations: refs.map((r) => ({ url: r.url, title: r.title })),
-          promptBlock: buildPromptBlock(refs, entry.name),
-        };
+  // 1. Primary keyed search (Tavily first, with advanced depth + noise-domain exclusions)
+  if (keys.tavily) {
+    const tasks: Array<Promise<SearchReference[]>> = [
+      fetchTavily(cleaned, keys.tavily, {
+        searchDepth: "advanced",
+        maxResults: 8,
+        excludeDomains: NOISY_EXCLUDE_DOMAINS,
+      }),
+    ];
+    // Run targeted official-domain Tavily pass in parallel when known agencies/portals are mentioned
+    if (officialDomains.length > 0) {
+      tasks.push(
+        fetchTavily(cleaned, keys.tavily, {
+          searchDepth: "basic",
+          maxResults: 4,
+          includeDomains: officialDomains,
+        })
+      );
+    }
+    const settled = await Promise.allSettled(tasks);
+    for (const item of settled) {
+      if (item.status === "fulfilled" && item.value.length > 0) {
+        combinedRefs.push(...item.value);
       }
-    } catch {
-      // Fall through cleanly to next search provider or zero-key fallback
+    }
+    if (combinedRefs.length > 0) {
+      chosenProvider = "tavily";
     }
   }
 
-  // Zero-key multi-source public fallback: Google News RSS + Crossref + Wikipedia in parallel
-  const [newsRes, crossrefRes, wikiRes] = await Promise.allSettled([
-    fetchGoogleNewsRss(cleaned),
-    fetchCrossrefReferences(cleaned),
-    fetchWikipediaReferences(cleaned),
-  ]);
+  let preliminary = deduplicateRefs(combinedRefs, 10);
+  let hasOfficial = preliminary.some((r) => Boolean(r.isOfficial));
 
-  const combined: SearchReference[] = [
-    ...(newsRes.status === "fulfilled" ? newsRes.value : []),
-    ...(crossrefRes.status === "fulfilled" ? crossrefRes.value : []),
-    ...(wikiRes.status === "fulfilled" ? wikiRes.value : []),
-  ];
-  const deduped = deduplicateRefs(combined, 8);
+  // 2. If Tavily returned nothing or zero clean results, try Exa / Serper in priority order
+  if (preliminary.length === 0) {
+    const secondary: Array<{ name: "exa" | "serper"; fn: () => Promise<SearchReference[]> }> = [];
+    if (keys.exa) secondary.push({ name: "exa", fn: () => fetchExa(cleaned, keys.exa) });
+    if (keys.serper) secondary.push({ name: "serper", fn: () => fetchSerper(cleaned, keys.serper) });
+    for (const entry of secondary) {
+      try {
+        const refs = await entry.fn();
+        const deduped = deduplicateRefs(refs, 8);
+        if (deduped.length > 0) {
+          combinedRefs.push(...deduped);
+          chosenProvider = entry.name;
+          preliminary = deduplicateRefs(combinedRefs, 10);
+          hasOfficial = preliminary.some((r) => Boolean(r.isOfficial));
+          break;
+        }
+      } catch {
+        // Fall through cleanly
+      }
+    }
+  }
+
+  // 3. When no official education/government source was surfaced yet, supplement with
+  //    a targeted official-domain search + Google News RSS + Crossref + Wikipedia in parallel
+  if (!hasOfficial || preliminary.length < 4) {
+    const supplementTasks: Array<Promise<SearchReference[]>> = [
+      fetchGoogleNewsRss(cleaned),
+      fetchCrossrefReferences(cleaned),
+      fetchWikipediaReferences(cleaned),
+    ];
+    if (keys.tavily && !hasOfficial) {
+      const kw = extractKeywords(cleaned).slice(0, 6).join(" ");
+      supplementTasks.push(
+        fetchTavily(`${kw || cleaned} official website portal announcement`, keys.tavily, {
+          searchDepth: "basic",
+          maxResults: 6,
+          excludeDomains: NOISY_EXCLUDE_DOMAINS,
+        })
+      );
+    }
+    const settledSup = await Promise.allSettled(supplementTasks);
+    for (const res of settledSup) {
+      if (res.status === "fulfilled" && res.value.length > 0) {
+        combinedRefs.push(...res.value);
+      }
+    }
+  }
+
+  const deduped = deduplicateRefs(combinedRefs, 10, { allowNoisyIfEmpty: true });
+  const officialCount = deduped.filter((r) => Boolean(r.isOfficial)).length;
 
   return {
-    provider: "public_fallback",
+    provider: chosenProvider,
     references: deduped,
     citations: deduped.map((r) => ({ url: r.url, title: r.title })),
-    promptBlock: buildPromptBlock(deduped, "public_fallback"),
+    promptBlock: buildPromptBlock(deduped, chosenProvider),
+    hasOfficialSource: officialCount > 0,
+    officialCount,
   };
 }
