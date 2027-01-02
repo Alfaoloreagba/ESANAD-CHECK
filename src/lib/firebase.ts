@@ -1,12 +1,23 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
+import { doc, getDocFromServer, getFirestore, initializeFirestore } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 const app = initializeApp(firebaseConfig);
 
-// Pass explicit firestoreDatabaseId required for AI Studio Firestore Enterprise DBs
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Pass explicit firestoreDatabaseId required for AI Studio Firestore Enterprise DBs,
+// and enable automatic long-polling detection for proxies/iframes/restricted networks.
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
